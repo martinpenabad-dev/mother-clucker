@@ -99,6 +99,12 @@
       return true;
     }
 
+    reset() {
+      this.stats = {};
+      this.unlocked = {};
+      this.save();
+    }
+
     // For the achievements screen.
     progress() {
       return LIST.map((a) => ({

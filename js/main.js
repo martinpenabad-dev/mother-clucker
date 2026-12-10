@@ -116,7 +116,6 @@
     const endMessage = $('end-message');
     const endStats = $('end-stats');
     const endBest = $('end-best');
-    const btnStart = $('btn-start');
     const achScreen = $('ach-screen');
     const achList = $('ach-list');
     const achCount = $('ach-count');
@@ -371,8 +370,14 @@
 
     // ---------------------------------------------------------------- pause
     function syncPauseButtons() {
-      if (btnPauseMusic) btnPauseMusic.textContent = music && music.muted ? 'MUSIC: OFF' : 'MUSIC: ON';
-      if (btnPauseSfx) btnPauseSfx.textContent = sfx.muted ? 'SFX: OFF' : 'SFX: ON';
+      const m = music && music.muted ? 'MUSIC: OFF' : 'MUSIC: ON';
+      const f = sfx.muted ? 'SFX: OFF' : 'SFX: ON';
+      if (btnPauseMusic) btnPauseMusic.textContent = m;
+      if (btnPauseSfx) btnPauseSfx.textContent = f;
+      const sm = $('btn-set-music');
+      const sf = $('btn-set-sfx');
+      if (sm) sm.textContent = m;
+      if (sf) sf.textContent = f;
     }
 
     function pauseGame() {
@@ -402,7 +407,8 @@
       game.reset();
       game.state = 'title';
       hud.classList.add('hidden');
-      titleBest.textContent = `BEST: ${bestText(game.getBest())}`;
+      refreshTitle();
+      selectMenu(0);
       titleScreen.classList.remove('hidden');
       lastScore = -1;
       updateHUD();
@@ -429,6 +435,8 @@
       titleScreen.classList.add('hidden');
       hud.classList.remove('hidden');
       game.state = 'playing';
+      game.time = 0; // the title screen's attract mode ran the clock
+      game.updateCamera(true);
       updateHUD();
     }
 
@@ -489,6 +497,7 @@
       game.achievements.onUnlock((a) => {
         toastQueue.push(a);
         nextToast();
+        refreshTitle();
       });
     }
     const flushAchievements = () => game.achievements && game.achievements.flush();
@@ -496,11 +505,35 @@
     document.addEventListener('visibilitychange', flushAchievements);
     setInterval(flushAchievements, 5000);
 
-    let achReturn = null; // overlay to show again when closing
+    // ---------------------------------------------------------------- menu panels
+    // Achievements, records, how-to and settings open on top of the title or
+    // pause screen and return to it with BACK / Esc.
+    let panelOpen = null;
+    let panelReturn = null;
+    function openPanel(panel, from) {
+      panelReturn = from || null;
+      if (from) from.classList.add('hidden');
+      panelOpen = panel;
+      panel.classList.remove('hidden');
+      if (typeof sfx.box === 'function') sfx.box();
+    }
+    function closePanel() {
+      if (!panelOpen) return;
+      panelOpen.classList.add('hidden');
+      if (panelReturn) panelReturn.classList.remove('hidden');
+      panelOpen = null;
+      panelReturn = null;
+      refreshTitle();
+    }
+    document.querySelectorAll('.panel-back').forEach((b) =>
+      b.addEventListener('click', () => {
+        b.blur();
+        closePanel();
+      })
+    );
+
     function openAchievements(from) {
       if (!game.achievements) return;
-      achReturn = from;
-      if (from) from.classList.add('hidden');
       const list = game.achievements.progress();
       achCount.textContent = `${list.filter((a) => a.unlocked).length} / ${list.length} UNLOCKED`;
       achList.innerHTML = '';
@@ -521,13 +554,106 @@
         card.appendChild(col);
         achList.appendChild(card);
       }
-      achScreen.classList.remove('hidden');
+      openPanel(achScreen, from);
     }
-    function closeAchievements() {
-      achScreen.classList.add('hidden');
-      if (achReturn) achReturn.classList.remove('hidden');
-      achReturn = null;
+
+    function openRecords(from) {
+      const best = game.getBest();
+      const st = (game.achievements && game.achievements.stats) || {};
+      const ach = game.achievements ? game.achievements.count() : 0;
+      const total = global.GameAchievements ? global.GameAchievements.LIST.length : 0;
+      const rows = [
+        ['Best mission', best.stage || '-'],
+        ['Best score', best.score || '-'],
+        ['Missions cleared', st.missions || 0],
+        ['Enemies defeated', st.kills || 0],
+        ['  Rats', st.kill_rat || 0],
+        ['  Crows', st.kill_crow || 0],
+        ['  Beetle tanks', st.kill_beetle || 0],
+        ['  Armored crabs', st.kill_armored || 0],
+        ['Bosses destroyed', st.bosses || 0],
+        ['Chicks rescued', st.chicks || 0],
+        ['Ambushes survived', st.ambushes || 0],
+        ['Random events', st.events || 0],
+        ['Seeds collected', st.seeds || 0],
+        ['Achievements', `${ach} / ${total}`],
+      ];
+      const list = $('records-list');
+      list.innerHTML = '';
+      for (const [k, v] of rows) {
+        const row = el('div', 'record-row' + (k.startsWith('  ') ? ' sub' : ''));
+        row.appendChild(el('span', null, k.trim()));
+        row.appendChild(el('strong', null, String(v)));
+        list.appendChild(row);
+      }
+      openPanel($('records-screen'), from);
     }
+
+    let resetArmed = null;
+    const btnReset = $('btn-reset-progress');
+    btnReset.addEventListener('click', () => {
+      btnReset.blur();
+      if (!resetArmed) {
+        btnReset.textContent = 'CLICK AGAIN TO ERASE';
+        resetArmed = setTimeout(() => {
+          resetArmed = null;
+          btnReset.textContent = 'RESET PROGRESS';
+        }, 3000);
+        return;
+      }
+      clearTimeout(resetArmed);
+      resetArmed = null;
+      if (game.achievements) game.achievements.reset();
+      game.resetBest();
+      btnReset.textContent = 'PROGRESS ERASED';
+      setTimeout(() => (btnReset.textContent = 'RESET PROGRESS'), 1500);
+      refreshTitle();
+    });
+    $('btn-set-music').addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      toggleMusic();
+    });
+    $('btn-set-sfx').addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      toggleMute();
+    });
+
+    // ---------------------------------------------------------------- main menu
+    const menuItems = Array.from(document.querySelectorAll('#main-menu .menu-item'));
+    let menuIndex = 0;
+    function selectMenu(i) {
+      menuIndex = (i + menuItems.length) % menuItems.length;
+      menuItems.forEach((m, k) => m.classList.toggle('selected', k === menuIndex));
+    }
+    function activateMenu(item) {
+      const what = item.dataset.menu;
+      if (what === 'start') startGame();
+      else if (what === 'achievements') openAchievements(titleScreen);
+      else if (what === 'records') openRecords(titleScreen);
+      else if (what === 'howto') openPanel($('howto-screen'), titleScreen);
+      else if (what === 'settings') {
+        syncPauseButtons();
+        syncTouchButtons();
+        openPanel($('settings-screen'), titleScreen);
+      }
+    }
+    menuItems.forEach((m, k) => {
+      m.addEventListener('mouseenter', () => selectMenu(k));
+      m.addEventListener('click', () => {
+        m.blur();
+        selectMenu(k);
+        activateMenu(m);
+      });
+    });
+
+    function refreshTitle() {
+      titleBest.textContent = `BEST: ${bestText(game.getBest())}`;
+      const badge = $('menu-ach-count');
+      if (badge && game.achievements && global.GameAchievements) {
+        badge.textContent = `${game.achievements.count()}/${global.GameAchievements.LIST.length}`;
+      }
+    }
+    refreshTitle();
 
     // ---------------------------------------------------------------- touch mode
     function syncTouchButtons() {
@@ -545,18 +671,11 @@
       });
     }
     syncTouchButtons();
-    $('btn-achievements').addEventListener('click', (e) => {
-      e.currentTarget.blur();
-      openAchievements(titleScreen);
-    });
     $('btn-pause-ach').addEventListener('click', (e) => {
       e.currentTarget.blur();
       openAchievements(pauseScreen);
     });
-    $('btn-ach-close').addEventListener('click', (e) => {
-      e.currentTarget.blur();
-      closeAchievements();
-    });
+
     game.state = 'title';
     titleBest.textContent = `BEST: ${bestText(game.getBest())}`;
     updateHUD();
@@ -574,8 +693,20 @@
 
     window.addEventListener('keydown', (e) => {
       const code = e.code;
-      if (!achScreen.classList.contains('hidden')) {
-        if (code === 'Escape' || code === 'Enter') closeAchievements();
+      if (panelOpen) {
+        if (code === 'Escape' || code === 'Enter' || code === 'Backspace') {
+          e.preventDefault();
+          closePanel();
+        }
+        return;
+      }
+      if (game.state === 'title' && !titleScreen.classList.contains('hidden')) {
+        if (['ArrowUp', 'KeyW', 'ArrowDown', 'KeyS', 'Space', 'Enter', 'NumpadEnter'].includes(code)) e.preventDefault();
+        if (code === 'ArrowUp' || code === 'KeyW') selectMenu(menuIndex - 1);
+        if (code === 'ArrowDown' || code === 'KeyS') selectMenu(menuIndex + 1);
+        if ((code === 'Enter' || code === 'NumpadEnter' || code === 'Space') && !e.repeat) activateMenu(menuItems[menuIndex]);
+        if (code === 'KeyM') toggleMute();
+        if (code === 'KeyN') toggleMusic();
         return;
       }
       if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(code)) e.preventDefault();
@@ -629,10 +760,7 @@
       if (game.state === 'playing' && game.nearCoop) toggleShop();
     });
 
-    btnStart.addEventListener('click', () => {
-      btnStart.blur();
-      startGame();
-    });
+
     btnShop.addEventListener('click', () => {
       btnShop.blur();
       if (game.state === 'playing' || game.state === 'shop') toggleShop();
@@ -677,6 +805,13 @@
       };
       for (const k of Object.keys(pressed)) pressed[k] = false;
 
+      if (game.state === 'title') {
+        // Attract mode: drift the camera through the level behind the menu.
+        game.time += dt;
+        const maxX = Math.max(0, game.level.width * 16 - 480);
+        game.camera.x += 26 * dt;
+        if (game.camera.x > maxX) game.camera.x = 0;
+      }
       game.update(dt, input);
       if (renderer) {
         try {

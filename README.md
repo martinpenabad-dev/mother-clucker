@@ -41,7 +41,8 @@ Sound and music start after your first click or key press (browsers block audio 
 | Ground Pound (unlock) | `S` / `↓` in the air |
 | Drop through platform | `S` / `↓` on a platform |
 | Supply Depot (shop) | `B` / `Tab`, or `E` next to a depot hut |
-| Next mission / start | `Enter` |
+| Main menu | `↑` `↓` to choose, `Enter` to select, `Esc` to go back |
+| Next mission | `Enter` |
 | Pause menu | `Esc` / `P` (also pauses automatically when you switch windows) |
 | Restart run | `R` |
 | Mute sound effects / music | `M` / `N` |

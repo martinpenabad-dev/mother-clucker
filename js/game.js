@@ -349,6 +349,16 @@
       }
     }
 
+    resetBest() {
+      this._memBest = null;
+      if (!this.storage) return;
+      try {
+        this.storage.setItem(BEST_KEY, JSON.stringify({ stage: 0, score: 0 }));
+      } catch (err) {
+        /* storage unavailable */
+      }
+    }
+
     saveBest() {
       const best = this.getBest();
       const next = { stage: Math.max(best.stage, this.stage), score: Math.max(best.score, this.score) };
