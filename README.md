@@ -22,7 +22,7 @@ npx serve .
 
 Then open <http://localhost:8000> (or the URL `npx serve` prints).
 
-Sound starts after your first click (browsers block audio until then). Press **M** to mute.
+Sound and music start after your first click or key press (browsers block audio until then). Press **M** to mute sound effects and **N** to mute music.
 
 ## Controls
 
@@ -40,7 +40,7 @@ Sound starts after your first click (browsers block audio until then). Press **M
 | Supply Depot (shop) | `B` / `Tab`, or `E` next to a depot hut |
 | Next mission / start | `Enter` |
 | Restart run | `R` |
-| Mute | `M` |
+| Mute sound effects / music | `M` / `N` |
 
 ## How to play
 
@@ -56,7 +56,7 @@ Sound starts after your first click (browsers block audio until then). Press **M
 Requires [Node.js](https://nodejs.org/) 18+ (only for running the tests).
 
 ```bash
-node --test tests/level.test.js tests/game.test.js
+node --test tests/level.test.js tests/game.test.js tests/music.test.js
 ```
 
 ### Project layout
@@ -70,5 +70,6 @@ node --test tests/level.test.js tests/game.test.js
 | `js/sprites.js` | Pixel-art sprites defined as character grids |
 | `js/scenery.js` | Pre-rendered backgrounds, tiles and props |
 | `js/audio.js` | Synthesized sound effects (Web Audio) |
+| `js/music.js` | Adaptive soundtrack, synthesized live: title, depot and three mission themes plus jingles; gets more intense in combat |
 | `js/main.js` | Browser bootstrap: input, HUD, shop, game loop |
 | `tests/` | `node:test` suites for the level generator and the engine |

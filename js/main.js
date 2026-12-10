@@ -117,6 +117,7 @@
     const btnShop = $('btn-shop');
     const btnCloseShop = $('btn-close-shop');
     const btnMute = $('btn-mute');
+    const btnMusic = $('btn-music');
     const btnRestart = $('btn-restart');
 
     // Skill badges generated from SKILLS
@@ -337,11 +338,31 @@
       updateHUD();
     }
 
+    function syncMusicButton() {
+      if (btnMusic) btnMusic.textContent = music && music.muted ? 'MUSIC: OFF' : 'MUSIC: ON';
+    }
+
+    function toggleMusic() {
+      if (!music) return;
+      music.unlock();
+      music.toggleMute();
+      syncMusicButton();
+    }
+
     function toggleMute() {
       if (typeof sfx.toggleMute !== 'function') return;
       const muted = sfx.toggleMute();
       btnMute.textContent = muted ? 'SFX: OFF' : 'SFX: ON';
     }
+
+    const music = global.GameMusic ? new global.GameMusic.Music(sfx, storage) : null;
+    syncMusicButton();
+    // Browsers only allow audio after a user gesture: unlock on the first one.
+    const unlockAudio = () => {
+      if (music) music.unlock();
+    };
+    window.addEventListener('pointerdown', unlockAudio);
+    window.addEventListener('keydown', unlockAudio);
 
     game = new ChickenGame({ sfx, onUIUpdate: updateHUD, onEnd: showEndScreen, storage });
     game.state = 'title';
@@ -380,6 +401,7 @@
         if (code === 'KeyE' && game.state === 'playing' && game.nearCoop) toggleShop();
         if (code === 'Escape' && game.state === 'shop') toggleShop();
         if (code === 'KeyM') toggleMute();
+        if (code === 'KeyN') toggleMusic();
         if (code === 'KeyR' && ['playing', 'won', 'lost'].includes(game.state)) restartRun();
       }
       keysDown.add(code);
@@ -404,6 +426,12 @@
       btnMute.blur();
       toggleMute();
     });
+    if (btnMusic) {
+      btnMusic.addEventListener('click', () => {
+        btnMusic.blur();
+        toggleMusic();
+      });
+    }
     btnRestart.addEventListener('click', () => {
       btnRestart.blur();
       continueAfterEnd();
@@ -438,6 +466,7 @@
           console.error(err);
         }
       }
+      if (music) music.update(game);
       updateDynamicHUD();
       contextPrompt.classList.toggle('hidden', !(game.state === 'playing' && game.nearCoop));
       requestAnimationFrame(frame);
