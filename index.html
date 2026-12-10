@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cluck &amp; Dash — Pixel Chicken Platformer</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="game-wrapper">
+    <canvas id="game" width="480" height="270"></canvas>
+
+    <!-- HUD Overlay -->
+    <div id="hud" class="hidden">
+      <div class="hud-left">
+        <div class="hud-row">
+          <div id="hearts" class="panel"></div>
+          <div id="seeds-panel" class="panel">
+            <span class="seed-dot"></span>
+            <span id="seed-count">0</span>
+          </div>
+        </div>
+        <div id="powerups" class="powerups"></div>
+      </div>
+
+      <div class="hud-center">
+        <div id="skill-bar" class="panel"></div>
+      </div>
+
+      <div class="hud-right">
+        <div id="mission-panel" class="panel">
+          <div class="mission-line"><span id="mission-stage">MISSION 1</span></div>
+          <div class="mission-line small">SCORE <span id="score-count">0</span></div>
+          <div class="mission-line small dim">BEST <span id="best-count">-</span></div>
+        </div>
+        <div class="hud-buttons">
+          <button id="btn-shop" class="pixel-btn" title="Open Supply Depot (B or Tab)">SHOP [B]</button>
+          <button id="btn-mute" class="pixel-btn" title="Toggle Sound (M)">SFX: ON</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Contextual Prompt (e.g. Near Coop Shop) -->
+    <div id="context-prompt" class="hidden">Press [B] or [E] to open the Supply Depot!</div>
+
+    <!-- Title Screen -->
+    <div id="title-screen" class="overlay">
+      <div class="modal title-modal">
+        <div class="subtitle">OPERATION: GOLDEN EGG</div>
+        <h1>CLUCK &amp; DASH</h1>
+        <p class="tagline">
+          Blast through endless missions with your <strong>egg blaster</strong>, crack open
+          <strong>? boxes</strong> for power-ups, and trade golden seeds for new combat moves!
+        </p>
+        <div class="controls-grid">
+          <div><span>Move</span><kbd>A</kbd><kbd>D</kbd> / <kbd>&larr;</kbd><kbd>&rarr;</kbd></div>
+          <div><span>Jump / Double</span><kbd>Space</kbd> / <kbd>W</kbd> / <kbd>&uarr;</kbd></div>
+          <div><span>Shoot</span><kbd>L</kbd> / <kbd>C</kbd></div>
+          <div><span>Peck</span><kbd>J</kbd> / <kbd>Z</kbd></div>
+          <div><span>Kick</span><kbd>K</kbd> / <kbd>X</kbd></div>
+          <div><span>Dash</span><kbd>Shift</kbd></div>
+          <div><span>Pound (in air)</span><kbd>S</kbd> / <kbd>&darr;</kbd></div>
+          <div><span>Supply Depot</span><kbd>B</kbd> / <kbd>Tab</kbd></div>
+          <div><span>Restart run</span><kbd>R</kbd></div>
+          <div><span>Mute</span><kbd>M</kbd></div>
+        </div>
+        <div id="title-best" class="best-record">BEST: NO RECORD YET</div>
+        <button id="btn-start" class="pixel-btn primary large">MISSION START</button>
+        <div class="insert-coin">PRESS ENTER</div>
+      </div>
+    </div>
+
+    <!-- Supply Depot Modal -->
+    <div id="shop-screen" class="overlay hidden">
+      <div class="modal shop-modal">
+        <div class="shop-header">
+          <div>
+            <h2>SUPPLY DEPOT</h2>
+            <p class="shop-sub">Trade golden seeds for combat moves and field supplies, soldier!</p>
+          </div>
+          <div class="shop-seeds">
+            <span class="seed-dot"></span>
+            <span id="shop-seed-count">0</span> Seeds
+          </div>
+        </div>
+
+        <div class="shop-scroll">
+          <h3 class="shop-section">SKILLS</h3>
+          <div id="shop-skills" class="shop-items"></div>
+          <h3 class="shop-section">SUPPLIES</h3>
+          <div id="shop-supplies" class="shop-items"></div>
+        </div>
+
+        <div class="shop-footer">
+          <span class="hint">Open the depot anytime with [B] or [Tab]</span>
+          <button id="btn-close-shop" class="pixel-btn primary">RESUME [ESC]</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Mission Complete / Game Over Screen -->
+    <div id="end-screen" class="overlay hidden">
+      <div class="modal end-modal">
+        <h2 id="end-title">GAME OVER</h2>
+        <p id="end-message"></p>
+        <div id="end-stats" class="end-stats"></div>
+        <div id="end-best" class="best-record"></div>
+        <button id="btn-restart" class="pixel-btn primary large">NEW RUN</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="js/audio.js"></script>
+  <script src="js/sprites.js"></script>
+  <script src="js/scenery.js"></script>
+  <script src="js/level.js"></script>
+  <script src="js/game.js"></script>
+  <script src="js/render.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>

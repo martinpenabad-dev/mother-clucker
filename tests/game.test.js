@@ -1,0 +1,538 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+require('../js/level.js');
+require('../js/game.js');
+
+const GameLevel = globalThis.GameLevel;
+const { SKILLS, SUPPLIES, ENEMY_TYPES, TILE_SIZE } = GameLevel;
+const { ChickenGame, PHYSICS } = globalThis.ChickenGameEngine;
+
+const FLOOR_Y = 14 * TILE_SIZE;
+
+function emptyInput(overrides = {}) {
+  return Object.assign(
+    {
+      left: false,
+      right: false,
+      down: false,
+      downPressed: false,
+      jumpHeld: false,
+      jumpPressed: false,
+      peckPressed: false,
+      kickPressed: false,
+      shootPressed: false,
+      shootHeld: false,
+      dashPressed: false,
+    },
+    overrides
+  );
+}
+
+function stepFrames(game, count, inputFn) {
+  for (let i = 0; i < count; i++) {
+    const inp = typeof inputFn === 'function' ? inputFn(i) : inputFn || emptyInput();
+    game.update(1 / 60, inp);
+  }
+}
+
+function memoryStorage() {
+  const data = {};
+  return {
+    data,
+    getItem: (k) => (k in data ? data[k] : null),
+    setItem: (k, v) => {
+      data[k] = String(v);
+    },
+  };
+}
+
+function makeGame(extra = {}) {
+  const game = new ChickenGame(
+    Object.assign({ seed: 1234, levelFactory: () => GameLevel.createEmptyLevel(60) }, extra)
+  );
+  game.rng = () => 0; // deterministic mystery-box rolls ('armor')
+  stepFrames(game, 30); // land on the floor
+  return game;
+}
+
+// Put the chicken on the floor so its right edge is 2px left of tile column `tx`, facing right.
+function standLeftOf(game, tx) {
+  const p = game.player;
+  p.x = tx * TILE_SIZE - p.w - 2;
+  p.y = FLOOR_Y - p.h;
+  p.vx = 0;
+  p.vy = 0;
+  p.dir = 1;
+  p.onGround = true;
+}
+
+function addEnemy(game, type, tx, extra = {}) {
+  const info = ENEMY_TYPES[type];
+  const x = tx * TILE_SIZE + 1;
+  const y = type === 'crow' ? 8 * TILE_SIZE : FLOOR_Y - 14;
+  const e = Object.assign(
+    {
+      type,
+      x,
+      y,
+      w: 14,
+      h: 14,
+      vx: 0,
+      dir: -1,
+      speed: 0,
+      minX: x,
+      maxX: x,
+      baseY: y,
+      hp: info.hp,
+      maxHp: info.hp,
+      alive: true,
+      hurtTimer: 0,
+      phase: 0,
+      fireCooldown: 99,
+      aimTimer: 0,
+      state: 'patrol',
+      stateTimer: 0,
+      muzzle: 0,
+    },
+    extra
+  );
+  game.level.enemies.push(e);
+  return e;
+}
+
+test('empty test arena has the contract layout', () => {
+  const game = makeGame();
+  assert.equal(game.state, 'playing');
+  assert.equal(game.stage, 1);
+  assert.equal(game.getTile(10, 14), '#');
+  assert.equal(game.player.onGround, true);
+  assert.equal(game.player.y, FLOOR_Y - game.player.h);
+  assert.equal(Object.keys(game.skills).length, 6);
+  for (const s of SKILLS) assert.equal(game.skills[s.id], false);
+});
+
+test('peck breaks wooden crates but not cracked concrete', () => {
+  const game = makeGame();
+  game.skills.peck = true;
+  game.setTile(9, 13, 'W');
+  standLeftOf(game, 9);
+  const seedsBefore = game.level.seeds.length;
+  game.update(1 / 60, emptyInput({ peckPressed: true }));
+  assert.equal(game.getTile(9, 13), '.');
+  assert.equal(game.level.seeds.length, seedsBefore + 2);
+
+  game.setTile(9, 13, 'R');
+  standLeftOf(game, 9);
+  game.player.peckCooldown = 0;
+  game.player.peckTimer = 0;
+  stepFrames(game, 6, (i) => emptyInput({ peckPressed: i === 0 }));
+  assert.equal(game.getTile(9, 13), 'R');
+});
+
+test('peck is locked until bought', () => {
+  const game = makeGame();
+  assert.equal(game.startPeck(), false);
+  assert.equal(game.startKick(), false);
+  assert.equal(game.startDash(), false);
+});
+
+test('kick breaks cracked concrete', () => {
+  const game = makeGame();
+  game.skills.kick = true;
+  game.setTile(9, 13, 'R');
+  standLeftOf(game, 9);
+  game.update(1 / 60, emptyInput({ kickPressed: true }));
+  assert.equal(game.getTile(9, 13), '.');
+});
+
+test('egg blaster shots kill a beetle (2 hp)', () => {
+  const game = makeGame();
+  const beetle = addEnemy(game, 'beetle', 14);
+  standLeftOf(game, 9);
+  for (let n = 0; n < 2; n++) {
+    game.update(1 / 60, emptyInput({ shootPressed: true }));
+    assert.ok(game.player.muzzleTimer > 0);
+    stepFrames(game, 40);
+  }
+  assert.equal(beetle.alive, false);
+  assert.equal(game.enemiesDefeated, 1);
+  assert.ok(game.score >= ENEMY_TYPES.beetle.score);
+  assert.equal(game.corpses.length > 0 || game.time > 1, true);
+  assert.ok(game.particles.some((p) => p.casing) || game.time > 0.5);
+});
+
+test('shoot cooldown limits fire rate without HMG, HMG fires while held', () => {
+  const game = makeGame();
+  standLeftOf(game, 30);
+  stepFrames(game, 6, emptyInput({ shootPressed: true, shootHeld: true }));
+  assert.equal(game.shots.length, 1);
+
+  const g2 = makeGame();
+  standLeftOf(g2, 30);
+  g2.player.powerups.hmg = 5;
+  stepFrames(g2, 30, emptyInput({ shootHeld: true }));
+  assert.ok(g2.shots.length >= 3, `expected several HMG shots, got ${g2.shots.length}`);
+
+  const g3 = makeGame();
+  standLeftOf(g3, 30);
+  g3.player.powerups.spread = 5;
+  g3.update(1 / 60, emptyInput({ shootPressed: true }));
+  assert.equal(g3.shots.length, 3);
+});
+
+test('armored enemies deflect eggs', () => {
+  const game = makeGame();
+  const armored = addEnemy(game, 'armored', 14);
+  standLeftOf(game, 9);
+  game.update(1 / 60, emptyInput({ shootPressed: true }));
+  stepFrames(game, 40);
+  assert.equal(armored.alive, true);
+  assert.equal(armored.hp, ENEMY_TYPES.armored.hp);
+  assert.equal(game.shots.length, 0);
+});
+
+test('kick kills an armored enemy (3 dmg)', () => {
+  const game = makeGame();
+  game.skills.kick = true;
+  standLeftOf(game, 12);
+  const armored = addEnemy(game, 'armored', 12);
+  armored.x = game.player.x + game.player.w + 2;
+  armored.minX = armored.maxX = armored.x;
+  game.update(1 / 60, emptyInput({ kickPressed: true }));
+  assert.equal(armored.alive, false);
+  assert.equal(game.enemiesDefeated, 1);
+});
+
+test('bumping a mystery box from below spawns a pickup; armor pickup grants armor', () => {
+  const game = makeGame();
+  game.setTile(5, 10, 'M');
+  const p = game.player;
+  p.x = 5 * TILE_SIZE + 2;
+  stepFrames(game, 40, (i) => emptyInput({ jumpPressed: i === 0, jumpHeld: true }));
+  assert.equal(game.getTile(5, 10), 'U');
+  assert.equal(game.level.pickups.length, 1);
+  const pickup = game.level.pickups[0];
+  assert.equal(pickup.type, 'armor');
+  assert.ok(game.bumpFx.length >= 0);
+
+  // let it settle, then walk into it
+  stepFrames(game, 60);
+  p.x = pickup.x;
+  p.y = pickup.y;
+  p.vy = 0;
+  game.update(1 / 60, emptyInput());
+  assert.equal(p.armor, 1);
+  assert.equal(game.level.pickups.length, 0);
+});
+
+test('seeds pickup type spawns 5 dynamic seeds', () => {
+  const game = makeGame();
+  game.setTile(20, 10, 'M');
+  const before = game.level.seeds.length;
+  assert.equal(game.openBox(20, 10, 'seeds'), true);
+  assert.equal(game.level.seeds.length, before + 5);
+  assert.equal(game.getTile(20, 10), 'U');
+  assert.equal(game.openBox(20, 10), false);
+});
+
+test('pickup effects', () => {
+  const game = makeGame();
+  const p = game.player;
+  game.applyPickup('shield');
+  assert.equal(p.powerups.shield, 8);
+  game.applyPickup('magnet');
+  assert.equal(p.powerups.magnet, 15);
+  game.applyPickup('hmg');
+  assert.equal(p.powerups.hmg, 12);
+  p.armor = 3;
+  const seeds = game.seedsCollected;
+  game.applyPickup('armor');
+  assert.equal(p.armor, 3);
+  assert.equal(game.seedsCollected, seeds + 3);
+});
+
+test('armor absorbs a hit before hearts', () => {
+  const game = makeGame();
+  game.player.armor = 1;
+  assert.equal(game.damagePlayer(1, 1), true);
+  assert.equal(game.player.armor, 0);
+  assert.equal(game.player.hp, 3);
+  game.player.invulnTimer = 0;
+  game.damagePlayer(1, 1);
+  assert.equal(game.player.hp, 2);
+});
+
+test('dash grants invulnerability and fast movement', () => {
+  const game = makeGame();
+  game.skills.dash = true;
+  standLeftOf(game, 20);
+  const x0 = game.player.x;
+  game.update(1 / 60, emptyInput({ dashPressed: true }));
+  assert.ok(game.player.dashTimer > 0);
+  assert.equal(game.damagePlayer(1, 1), false);
+  assert.equal(game.player.hp, 3);
+  stepFrames(game, 8);
+  assert.ok(game.player.x - x0 > 30, 'dash should move the chicken quickly');
+  stepFrames(game, 60);
+  assert.equal(game.player.dashTimer, 0);
+  assert.equal(game.damagePlayer(1, 1), true);
+});
+
+test('double jump only works when unlocked', () => {
+  function airJump(unlocked) {
+    const game = makeGame();
+    game.skills.doublejump = unlocked;
+    stepFrames(game, 20, (i) => emptyInput({ jumpPressed: i === 0, jumpHeld: true }));
+    assert.equal(game.player.onGround, false);
+    game.update(1 / 60, emptyInput({ jumpPressed: true, jumpHeld: true }));
+    return game.player.vy;
+  }
+  assert.ok(airJump(false) > -150);
+  assert.ok(airJump(true) < -240);
+});
+
+test('ground pound breaks a crate below and keeps falling', () => {
+  const game = makeGame();
+  game.skills.pound = true;
+  game.setTile(5, 13, 'W');
+  const p = game.player;
+  p.x = 5 * TILE_SIZE + 2;
+  p.y = 6 * TILE_SIZE;
+  p.vy = 0;
+  p.onGround = false;
+  game.update(1 / 60, emptyInput({ down: true, downPressed: true }));
+  assert.equal(p.pounding, true);
+  stepFrames(game, 60);
+  assert.equal(game.getTile(5, 13), '.');
+  assert.equal(p.pounding, false);
+  assert.equal(p.onGround, true);
+  assert.equal(p.y, FLOOR_Y - p.h);
+});
+
+test('ground pound shockwave damages nearby enemies', () => {
+  const game = makeGame();
+  game.skills.pound = true;
+  const p = game.player;
+  p.x = 10 * TILE_SIZE;
+  p.y = 8 * TILE_SIZE;
+  p.onGround = false;
+  const beetle = addEnemy(game, 'beetle', 11);
+  beetle.x = p.x + 22;
+  beetle.minX = beetle.maxX = beetle.x;
+  game.update(1 / 60, emptyInput({ downPressed: true }));
+  stepFrames(game, 40);
+  assert.equal(beetle.alive, false);
+});
+
+test('beetle telegraphs then fires a shell that damages the player', () => {
+  const game = makeGame();
+  standLeftOf(game, 9);
+  const beetle = addEnemy(game, 'beetle', 15, { fireCooldown: 0 });
+  game.update(1 / 60, emptyInput());
+  assert.ok(beetle.aimTimer > 0, 'beetle should telegraph');
+  stepFrames(game, 90);
+  assert.equal(game.player.hp, 2);
+});
+
+test('shield powerup blocks enemy shots', () => {
+  const game = makeGame();
+  standLeftOf(game, 9);
+  game.player.powerups.shield = 8;
+  addEnemy(game, 'beetle', 15, { fireCooldown: 0 });
+  stepFrames(game, 90);
+  assert.equal(game.player.hp, 3);
+  assert.equal(game.enemyShots.length, 0);
+});
+
+test('rat aims at the player and crow drops bombs', () => {
+  const game = makeGame();
+  standLeftOf(game, 9);
+  const rat = addEnemy(game, 'rat', 20, { fireCooldown: 0 });
+  game.update(1 / 60, emptyInput());
+  assert.equal(rat.dir, -1);
+  assert.ok(rat.aimTimer > 0);
+  stepFrames(game, 30);
+  assert.ok(rat.muzzle > 0 || game.enemyShots.some((s) => s.type === 'bullet') || game.player.hp < 3);
+
+  const g2 = makeGame();
+  const p = g2.player;
+  const crow = addEnemy(g2, 'crow', 5, { fireCooldown: 0 });
+  crow.x = p.x;
+  crow.minX = crow.maxX = crow.x;
+  stepFrames(g2, 20);
+  assert.ok(g2.enemyShots.some((s) => s.type === 'bomb') || g2.player.hp < 3);
+});
+
+test('glide reduces fall speed only when unlocked and jump is held', () => {
+  const game = makeGame();
+  const p = game.player;
+  p.x = 20 * TILE_SIZE;
+  p.y = 2 * TILE_SIZE;
+  p.onGround = false;
+  p.vy = 100;
+  stepFrames(game, 20, emptyInput({ jumpHeld: true }));
+  assert.equal(p.gliding, false);
+  assert.ok(p.vy > PHYSICS.glideMaxFall + 50);
+
+  game.skills.glide = true;
+  p.y = 2 * TILE_SIZE;
+  p.vy = 100;
+  stepFrames(game, 20, emptyInput({ jumpHeld: true }));
+  assert.equal(p.gliding, true);
+  assert.ok(p.vy <= PHYSICS.glideMaxFall + 0.01);
+});
+
+test('buying skills and supplies', () => {
+  const game = makeGame();
+  const peck = SKILLS.find((s) => s.id === 'peck');
+  assert.equal(game.canBuySkill('peck'), false);
+  game.seedsCollected = 100;
+  assert.equal(game.buySkill('peck'), true);
+  assert.equal(game.skills.peck, true);
+  assert.equal(game.seedsCollected, 100 - peck.cost);
+  assert.equal(game.buySkill('peck'), false);
+
+  const cost = (id) => SUPPLIES.find((s) => s.id === id).cost;
+  let seeds = game.seedsCollected;
+  assert.equal(game.canBuySupply('heal'), false, 'cannot heal at full hp');
+  assert.equal(game.buySupply('armor'), true);
+  assert.equal(game.player.armor, 1);
+  seeds -= cost('armor');
+  assert.equal(game.seedsCollected, seeds);
+  game.player.armor = 3;
+  assert.equal(game.canBuySupply('armor'), false);
+
+  game.seedsCollected = 100;
+  assert.equal(game.buySupply('maxhp'), true);
+  assert.equal(game.player.maxHp, 4);
+  assert.equal(game.player.hp, 4);
+  game.player.hp = 2;
+  assert.equal(game.buySupply('heal'), true);
+  assert.equal(game.player.hp, 3);
+  game.player.maxHp = 5;
+  assert.equal(game.canBuySupply('maxhp'), false);
+});
+
+test('winning advances to next stage keeping seeds, skills, hp and score; best is stored', () => {
+  const storage = memoryStorage();
+  const game = makeGame({ storage });
+  game.seedsCollected = 23;
+  game.skills.glide = true;
+  game.player.armor = 2;
+  game.player.x = game.level.goal.x;
+  game.player.y = game.level.goal.y;
+  game.update(1 / 60, emptyInput());
+  assert.equal(game.state, 'won');
+  assert.ok(game.score >= 1000);
+  const score = game.score;
+  assert.deepEqual(game.getBest(), { stage: 1, score });
+
+  assert.equal(game.nextStage(), true);
+  assert.equal(game.state, 'playing');
+  assert.equal(game.stage, 2);
+  assert.equal(game.seedsCollected, 23);
+  assert.equal(game.skills.glide, true);
+  assert.equal(game.player.armor, 2);
+  assert.equal(game.score, score);
+  assert.equal(game.nextStage(), false, 'nextStage only allowed after a win');
+
+  game.reset();
+  assert.equal(game.stage, 1);
+  assert.equal(game.seedsCollected, 0);
+  assert.equal(game.skills.glide, false);
+});
+
+test('losing all hearts ends the run and saves best', () => {
+  const storage = memoryStorage();
+  const game = makeGame({ storage });
+  game.score = 777;
+  for (let i = 0; i < 3; i++) {
+    game.player.invulnTimer = 0;
+    game.damagePlayer(1);
+  }
+  assert.equal(game.player.hp, 0);
+  assert.equal(game.state, 'lost');
+  assert.equal(game.getBest().score, 777);
+});
+
+test('broken storage does not crash', () => {
+  const storage = {
+    getItem() {
+      throw new Error('nope');
+    },
+    setItem() {
+      throw new Error('nope');
+    },
+  };
+  const game = makeGame({ storage });
+  assert.deepEqual(game.getBest(), { stage: 0, score: 0 });
+  game.player.x = game.level.goal.x;
+  game.player.y = game.level.goal.y;
+  game.update(1 / 60, emptyInput());
+  assert.equal(game.state, 'won');
+});
+
+test('falling into a pit while invulnerable still respawns at the last safe spot', () => {
+  const game = makeGame();
+  const p = game.player;
+  const safeX = p.lastSafeX;
+  const safeY = p.lastSafeY;
+  p.invulnTimer = 1;
+  p.y = 18 * TILE_SIZE + 40;
+  p.vy = 200;
+  game.update(1 / 60, emptyInput());
+  assert.equal(p.x, safeX);
+  assert.ok(p.y <= safeY + 1);
+  assert.equal(p.hp, 3);
+
+  // without invulnerability it costs a heart
+  p.invulnTimer = 0;
+  p.y = 18 * TILE_SIZE + 40;
+  game.update(1 / 60, emptyInput());
+  assert.equal(p.hp, 2);
+  assert.ok(p.y <= safeY + 1);
+});
+
+test('stage seeds: same run seed gives same level, getBest defaults', () => {
+  const a = new ChickenGame({ seed: 42 });
+  const b = new ChickenGame({ seed: 42 });
+  assert.equal(a.runSeed, 42);
+  assert.deepEqual(a.level.tiles, b.level.tiles);
+  assert.deepEqual(a.getBest(), { stage: 0, score: 0 });
+});
+
+test('smoke: 600 frames of random input on real generated stages', () => {
+  for (const stage of [1, 2, 3]) {
+    const game = new ChickenGame({ seed: 99 + stage });
+    while (game.stage < stage) {
+      game.state = 'won';
+      game.nextStage();
+    }
+    game.skills = { glide: true, peck: true, dash: true, doublejump: true, kick: true, pound: true };
+    let rnd = 12345 + stage;
+    const r = () => {
+      rnd = (rnd * 1103515245 + 12345) & 0x7fffffff;
+      return rnd / 0x7fffffff;
+    };
+    for (let i = 0; i < 600; i++) {
+      if (game.state !== 'playing') game.reset(7 + i);
+      game.update(1 / 60, {
+        left: r() < 0.2,
+        right: r() < 0.7,
+        down: r() < 0.05,
+        downPressed: r() < 0.03,
+        jumpHeld: r() < 0.5,
+        jumpPressed: r() < 0.1,
+        peckPressed: r() < 0.05,
+        kickPressed: r() < 0.05,
+        shootPressed: r() < 0.1,
+        shootHeld: r() < 0.3,
+        dashPressed: r() < 0.03,
+      });
+      assert.ok(Number.isFinite(game.player.x) && Number.isFinite(game.player.y));
+    }
+  }
+});

@@ -1,0 +1,1606 @@
+(function (global) {
+  'use strict';
+
+  // =========================================================
+  // Cluck & Dash v2 — pure game engine (Node-safe, no DOM).
+  // Browser UI / input / loop lives in main.js, drawing in render.js.
+  // =========================================================
+
+  const VIEW_W = 480;
+  const VIEW_H = 270;
+
+  function GL() {
+    return global.GameLevel || {};
+  }
+  const TILE_SIZE = 16;
+
+  const DEFAULT_ENEMY_TYPES = {
+    beetle: { hp: 2, speed: 30, score: 100 },
+    armored: { hp: 3, speed: 26, score: 250 },
+    crow: { hp: 1, speed: 42, score: 150 },
+    rat: { hp: 2, speed: 22, score: 200 },
+  };
+
+  const PICKUP_WEIGHTS = [
+    ['armor', 25],
+    ['heart', 15],
+    ['hmg', 15],
+    ['spread', 12],
+    ['shield', 10],
+    ['magnet', 10],
+    ['seeds', 13],
+  ];
+
+  const POWERUP_DURATIONS = { hmg: 12, spread: 12, shield: 8, magnet: 15 };
+  const BEST_KEY = 'cluckdash.best.v2';
+
+  const PHYSICS = {
+    gravity: 900,
+    moveSpeed: 118,
+    groundAccel: 1100,
+    airAccel: 760,
+    groundFriction: 1200,
+    jumpVel: -305,
+    doubleJumpVel: -275,
+    glideMaxFall: 36,
+    windLiftVel: -175,
+    bounceVel: -415,
+    maxFall: 480,
+    coyoteTime: 0.1,
+    jumpBuffer: 0.1,
+    peckDuration: 0.16,
+    peckCooldown: 0.24,
+    kickDuration: 0.22,
+    kickCooldown: 0.36,
+    kickImpulseX: 175,
+    kickImpulseY: -95,
+    dashDuration: 0.16,
+    dashSpeed: 300,
+    dashCooldown: 0.6,
+    poundVel: 420,
+    poundRadius: 28,
+    shotSpeed: 260,
+    shotLife: 0.75,
+    shootCooldown: 0.3,
+    hmgCooldown: 0.09,
+    spreadAngle: 0.22,
+    landTime: 0.12,
+    muzzleTime: 0.06,
+    magnetRadius: 90,
+  };
+
+  function isSolidTile(ch) {
+    return ch === '#' || ch === 'S' || ch === 'W' || ch === 'R' || ch === 'B' || ch === 'M' || ch === 'U';
+  }
+
+  function isOneWayTile(ch) {
+    return ch === '=';
+  }
+
+  function rectsOverlap(a, b) {
+    return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+  }
+
+  function knockDirFor(player, enemy) {
+    return player.x + player.w / 2 < enemy.x + enemy.w / 2 ? -1 : 1;
+  }
+
+  const noop = () => {};
+  function makeSfx(src) {
+    const target = src || {};
+    if (typeof Proxy === 'undefined') return target;
+    return new Proxy(target, {
+      get(t, k) {
+        const v = t[k];
+        return typeof v === 'function' ? v.bind(t) : noop;
+      },
+    });
+  }
+
+  function defaultSeed() {
+    return (Math.floor(Math.random() * 0xffffffff) >>> 0) || 1;
+  }
+
+  class ChickenGame {
+    constructor(options = {}) {
+      this.options = options;
+      this.sfx = makeSfx(options.sfx);
+      this.onUIUpdate = options.onUIUpdate || noop;
+      this.onEnd = options.onEnd || noop;
+      this.levelFactory = options.levelFactory || null;
+      this.storage = options.storage || null;
+      this.rng = Math.random;
+      this.reset(options.seed);
+    }
+
+    // ------------------------------------------------------------------ data
+    get enemyTypes() {
+      return GL().ENEMY_TYPES || DEFAULT_ENEMY_TYPES;
+    }
+
+    getSkillList() {
+      return GL().SKILLS || [];
+    }
+
+    getSupplyList() {
+      return GL().SUPPLIES || [];
+    }
+
+    getSkillInfo(skillId) {
+      return this.getSkillList().find((s) => s.id === skillId) || null;
+    }
+
+    getSupplyInfo(id) {
+      return this.getSupplyList().find((s) => s.id === id) || null;
+    }
+
+    // ------------------------------------------------------------------ runs & stages
+    reset(seed) {
+      const s = seed != null ? seed : this.options.seed != null ? this.options.seed : defaultSeed();
+      this.runSeed = s >>> 0;
+      this.stage = 1;
+      this.score = 0;
+      this.seedsCollected = 0;
+      this.totalSeedsEarned = 0;
+      this.enemiesDefeated = 0;
+      this.skills = { glide: false, peck: false, dash: false, doublejump: false, kick: false, pound: false };
+      this.player = this.createPlayer();
+      this.loadStage();
+      this.state = 'playing'; // 'title' | 'playing' | 'shop' | 'won' | 'lost'
+      this.onUIUpdate();
+    }
+
+    createPlayer() {
+      return {
+        x: 0,
+        y: 0,
+        w: 12,
+        h: 13,
+        vx: 0,
+        vy: 0,
+        dir: 1,
+        onGround: false,
+        coyoteTimer: 0,
+        jumpBufferTimer: 0,
+        gliding: false,
+        glideSoundTimer: 0,
+        peckTimer: 0,
+        peckCooldown: 0,
+        peckHitSet: new Set(),
+        kickTimer: 0,
+        kickCooldown: 0,
+        kickHitSet: new Set(),
+        dashTimer: 0,
+        dashCooldown: 0,
+        dashDir: 1,
+        airJumpUsed: false,
+        pounding: false,
+        invulnTimer: 0,
+        animTimer: 0,
+        landTimer: 0,
+        muzzleTimer: 0,
+        shootCooldown: 0,
+        dustTimer: 0,
+        hp: 3,
+        maxHp: 3,
+        armor: 0,
+        powerups: { hmg: 0, spread: 0, shield: 0, magnet: 0 },
+        lastSafeX: 0,
+        lastSafeY: 0,
+      };
+    }
+
+    getLevelSeed(stage) {
+      const lv = GL();
+      if (typeof lv.stageSeed === 'function') return lv.stageSeed(this.runSeed, stage) >>> 0;
+      return (this.runSeed ^ Math.imul(stage, 0x9e3779b1)) >>> 0;
+    }
+
+    buildLevel(stage, levelSeed) {
+      if (this.levelFactory) return this.levelFactory(stage, levelSeed);
+      return GL().createLevel({ seed: levelSeed, stage });
+    }
+
+    loadStage() {
+      const levelSeed = this.getLevelSeed(this.stage);
+      const level = this.buildLevel(this.stage, levelSeed);
+      level.tiles = level.tiles.map((row) => (typeof row === 'string' ? row.split('') : row));
+      level.seeds = level.seeds || [];
+      level.hearts = level.hearts || [];
+      level.pickups = level.pickups || [];
+      level.enemies = level.enemies || [];
+      level.windZones = level.windZones || [];
+      level.coops = level.coops || [];
+      level.stage = level.stage || this.stage;
+      level.width = level.width || level.tiles[0].length;
+      level.height = level.height || level.tiles.length;
+      this.level = level;
+      for (const e of level.enemies) this.normalizeEnemy(e);
+
+      const lv = GL();
+      this.rng = typeof lv.mulberry32 === 'function' ? lv.mulberry32((levelSeed ^ 0x5bd1e995) >>> 0) : Math.random;
+
+      this.time = 0;
+      this.shakeTimer = 0;
+      this.shakeMag = 0;
+      this.hitStop = 0;
+      this.shots = [];
+      this.enemyShots = [];
+      this.particles = [];
+      this.explosions = [];
+      this.corpses = [];
+      this.springFx = [];
+      this.bumpFx = [];
+      this.popups = [];
+      this.nearCoop = false;
+      this.bestSaved = false;
+
+      const p = this.player;
+      p.x = level.spawn.x;
+      p.y = level.spawn.y;
+      p.vx = 0;
+      p.vy = 0;
+      p.dir = 1;
+      p.onGround = false;
+      p.gliding = false;
+      p.pounding = false;
+      p.peckTimer = p.kickTimer = p.dashTimer = 0;
+      p.peckCooldown = p.kickCooldown = p.dashCooldown = p.shootCooldown = 0;
+      p.invulnTimer = 0;
+      p.landTimer = 0;
+      p.muzzleTimer = 0;
+      p.airJumpUsed = false;
+      p.powerups = { hmg: 0, spread: 0, shield: 0, magnet: 0 };
+      p.lastSafeX = level.spawn.x;
+      p.lastSafeY = level.spawn.y;
+
+      this.camera = { x: 0, y: 0 };
+      this.updateCamera(true);
+    }
+
+    nextStage() {
+      if (this.state !== 'won') return false;
+      this.stage++;
+      this.loadStage();
+      this.state = 'playing';
+      this.onUIUpdate();
+      return true;
+    }
+
+    normalizeEnemy(e) {
+      const info = this.enemyTypes[e.type] || DEFAULT_ENEMY_TYPES.beetle;
+      if (e.w == null) e.w = 14;
+      if (e.h == null) e.h = 14;
+      if (e.hp == null) e.hp = info.hp;
+      if (e.maxHp == null) e.maxHp = e.hp;
+      if (e.speed == null) e.speed = Math.abs(e.vx || 0) || info.speed;
+      if (e.vx == null) e.vx = e.speed;
+      if (e.dir == null) e.dir = e.vx < 0 ? -1 : 1;
+      if (e.minX == null) e.minX = e.x;
+      if (e.maxX == null) e.maxX = e.x;
+      if (e.baseY == null) e.baseY = e.y;
+      if (e.phase == null) e.phase = 0;
+      if (e.alive == null) e.alive = true;
+      if (e.hurtTimer == null) e.hurtTimer = 0;
+      if (e.fireCooldown == null) e.fireCooldown = 1 + (e.phase % 1.5);
+      if (e.aimTimer == null) e.aimTimer = 0;
+      if (e.state == null) e.state = 'patrol';
+      if (e.stateTimer == null) e.stateTimer = 0;
+      if (e.muzzle == null) e.muzzle = 0;
+      e._norm = true;
+      return e;
+    }
+
+    // ------------------------------------------------------------------ best record
+    getBest() {
+      const fallback = { stage: 0, score: 0 };
+      if (!this.storage) return this._memBest || fallback;
+      try {
+        const raw = this.storage.getItem(BEST_KEY);
+        if (!raw) return fallback;
+        const b = JSON.parse(raw);
+        return { stage: Number(b.stage) || 0, score: Number(b.score) || 0 };
+      } catch (err) {
+        return fallback;
+      }
+    }
+
+    saveBest() {
+      const best = this.getBest();
+      const next = { stage: Math.max(best.stage, this.stage), score: Math.max(best.score, this.score) };
+      this._memBest = next;
+      if (!this.storage) return next;
+      try {
+        this.storage.setItem(BEST_KEY, JSON.stringify(next));
+      } catch (err) {
+        /* storage unavailable */
+      }
+      return next;
+    }
+
+    // ------------------------------------------------------------------ shop
+    canBuySkill(skillId) {
+      const info = this.getSkillInfo(skillId);
+      if (!info) return false;
+      if (this.skills[skillId]) return false;
+      return this.seedsCollected >= info.cost;
+    }
+
+    buySkill(skillId) {
+      const info = this.getSkillInfo(skillId);
+      if (!info || !this.canBuySkill(skillId)) return false;
+      this.seedsCollected -= info.cost;
+      this.skills[skillId] = true;
+      this.sfx.buy();
+      this.spawnPopup(this.player.x + this.player.w / 2, this.player.y - 10, `${info.name.toUpperCase()} UNLOCKED!`, '#ffd166');
+      this.spawnBurst(this.player.x + 6, this.player.y + 6, '#ffd166', 14);
+      this.onUIUpdate();
+      return true;
+    }
+
+    canBuySupply(id) {
+      const info = this.getSupplyInfo(id);
+      if (!info) return false;
+      if (this.seedsCollected < info.cost) return false;
+      const p = this.player;
+      if (id === 'armor') return p.armor < 3;
+      if (id === 'heal') return p.hp < p.maxHp;
+      if (id === 'maxhp') return p.maxHp < 5;
+      return true;
+    }
+
+    buySupply(id) {
+      if (!this.canBuySupply(id)) return false;
+      const info = this.getSupplyInfo(id);
+      const p = this.player;
+      this.seedsCollected -= info.cost;
+      if (id === 'armor') p.armor = Math.min(3, p.armor + 1);
+      else if (id === 'heal') p.hp = Math.min(p.maxHp, p.hp + 1);
+      else if (id === 'maxhp') {
+        p.maxHp = Math.min(5, p.maxHp + 1);
+        p.hp = Math.min(p.maxHp, p.hp + 1);
+      }
+      this.sfx.buy();
+      this.spawnPopup(p.x + p.w / 2, p.y - 10, info.name.toUpperCase() + '!', '#80cf57');
+      this.onUIUpdate();
+      return true;
+    }
+
+    // ------------------------------------------------------------------ fx helpers
+    spawnPopup(x, y, text, color = '#ffd166') {
+      this.popups.push({ x, y, text, color, life: 1.0, maxLife: 1.0 });
+    }
+
+    spawnBurst(x, y, color, count = 8, speed = 85) {
+      for (let i = 0; i < count; i++) {
+        const angle = (Math.PI * 2 * i) / count + Math.random() * 0.4;
+        const mag = speed * (0.4 + Math.random() * 0.7);
+        this.particles.push({
+          x,
+          y,
+          vx: Math.cos(angle) * mag,
+          vy: Math.sin(angle) * mag - 25,
+          size: Math.random() < 0.5 ? 2 : 3,
+          color,
+          life: 0.35 + Math.random() * 0.25,
+          maxLife: 0.6,
+          gravity: 240,
+        });
+      }
+    }
+
+    spawnSpark(x, y, color = '#fff3b0') {
+      this.spawnBurst(x, y, color, 5, 70);
+    }
+
+    spawnExplosion(x, y, size = 1) {
+      this.explosions.push({ x, y, size, life: 0.5 + size * 0.2, maxLife: 0.5 + size * 0.2, seed: Math.random() * 1000 });
+    }
+
+    spawnDebris(x, y, colors, count = 6) {
+      for (let i = 0; i < count; i++) {
+        this.particles.push({
+          x: x + (Math.random() - 0.5) * 8,
+          y: y + (Math.random() - 0.5) * 8,
+          vx: (Math.random() - 0.5) * 180,
+          vy: -80 - Math.random() * 140,
+          size: Math.random() < 0.5 ? 2 : 3,
+          color: colors[i % colors.length],
+          life: 0.6 + Math.random() * 0.4,
+          maxLife: 1,
+          gravity: 520,
+          debris: true,
+        });
+      }
+    }
+
+    spawnDust(x, y, count = 1) {
+      for (let i = 0; i < count; i++) {
+        this.particles.push({
+          x: x + (Math.random() - 0.5) * 4,
+          y: y - 1,
+          vx: (Math.random() - 0.5) * 30,
+          vy: -10 - Math.random() * 15,
+          size: Math.random() < 0.5 ? 2 : 3,
+          color: '#d9c79a',
+          life: 0.3 + Math.random() * 0.15,
+          maxLife: 0.45,
+          gravity: -10,
+          dust: true,
+        });
+      }
+    }
+
+    spawnDynamicSeed(x, y, vx, vy, bob = 0) {
+      this.level.seeds.push({ x, y, w: 8, h: 10, collected: false, bobOffset: bob, vx, vy, dynamic: true });
+    }
+
+    triggerShake(mag = 2.5, duration = 0.14) {
+      this.shakeMag = Math.max(this.shakeMag, mag);
+      this.shakeTimer = Math.max(this.shakeTimer, duration);
+    }
+
+    // ------------------------------------------------------------------ tiles
+    getTile(tx, ty) {
+      if (tx < 0 || tx >= this.level.width) return '#';
+      if (ty < 0) return '.';
+      if (ty >= this.level.height) return '.';
+      return this.level.tiles[ty][tx];
+    }
+
+    setTile(tx, ty, ch) {
+      if (tx >= 0 && tx < this.level.width && ty >= 0 && ty < this.level.height) {
+        this.level.tiles[ty][tx] = ch;
+      }
+    }
+
+    breakCrateTile(tx, ty, dropSeeds = 2) {
+      const ch = this.getTile(tx, ty);
+      if (ch !== 'W' && ch !== 'R') return false;
+      this.setTile(tx, ty, '.');
+      const cx = tx * TILE_SIZE + TILE_SIZE / 2;
+      const cy = ty * TILE_SIZE + TILE_SIZE / 2;
+      this.sfx.breakBlock();
+      this.triggerShake(2.2, 0.12);
+      this.spawnBurst(cx, cy, ch === 'W' ? '#d0914f' : '#cfcab6', 8, 100);
+      this.spawnDebris(cx, cy, ch === 'W' ? ['#a8692f', '#5e3512', '#c4ced8'] : ['#a39f90', '#6c685b', '#2a2722']);
+      this.spawnExplosion(cx, cy, ch === 'W' ? 0.7 : 1);
+      for (let i = 0; i < dropSeeds; i++) {
+        this.spawnDynamicSeed(cx - 4 + (i - 0.5) * 8, cy - 6, (i % 2 === 0 ? -1 : 1) * 32, -110 - i * 25, i * 1.4);
+      }
+      return true;
+    }
+
+    rollPickupType() {
+      const total = PICKUP_WEIGHTS.reduce((s, w) => s + w[1], 0);
+      let r = this.rng() * total;
+      for (const [type, weight] of PICKUP_WEIGHTS) {
+        if (r < weight) return type;
+        r -= weight;
+      }
+      return 'armor';
+    }
+
+    openBox(tx, ty, forcedType) {
+      if (this.getTile(tx, ty) !== 'M') return false;
+      this.setTile(tx, ty, 'U');
+      this.bumpFx.push({ tx, ty, life: 0.2 });
+      this.sfx.box();
+      this.score += 50;
+      const cx = tx * TILE_SIZE + TILE_SIZE / 2;
+      const top = ty * TILE_SIZE;
+      this.spawnBurst(cx, top, '#ffd166', 8, 80);
+      const type = forcedType || this.rollPickupType();
+      if (type === 'seeds') {
+        for (let i = 0; i < 5; i++) {
+          this.spawnDynamicSeed(cx - 4, top - 10, (i - 2) * 26, -150 - (i % 2) * 30, i * 0.8);
+        }
+        this.spawnPopup(cx, top - 6, 'SEED STASH!', '#ffd166');
+      } else {
+        this.level.pickups.push({ type, x: cx - 6, y: top - 12, w: 12, h: 12, vx: 0, vy: -140, collected: false, age: 0 });
+      }
+      return true;
+    }
+
+    applyPickup(type, x, y) {
+      const p = this.player;
+      const px = x != null ? x : p.x + p.w / 2;
+      const py = y != null ? y : p.y - 6;
+      let text = '';
+      let color = '#80cf57';
+      switch (type) {
+        case 'armor':
+          if (p.armor < 3) {
+            p.armor++;
+            text = 'ARMOR UP!';
+            color = '#c4d0de';
+          } else {
+            this.addSeeds(3);
+            text = '+3 SEEDS';
+            color = '#ffd166';
+          }
+          break;
+        case 'heart':
+          if (p.hp < p.maxHp) {
+            p.hp++;
+            text = '+1 HEART';
+            color = '#ff758f';
+          } else {
+            this.addSeeds(2);
+            text = '+2 SEEDS';
+            color = '#ffd166';
+          }
+          break;
+        case 'hmg':
+          p.powerups.hmg = POWERUP_DURATIONS.hmg;
+          text = 'HEAVY MACHINE GUN!';
+          color = '#ff8c1a';
+          break;
+        case 'spread':
+          p.powerups.spread = POWERUP_DURATIONS.spread;
+          text = 'SPREAD SHOT!';
+          color = '#ff8c1a';
+          break;
+        case 'shield':
+          p.powerups.shield = POWERUP_DURATIONS.shield;
+          text = 'SHIELD!';
+          color = '#7fd8ff';
+          break;
+        case 'magnet':
+          p.powerups.magnet = POWERUP_DURATIONS.magnet;
+          text = 'SEED MAGNET!';
+          color = '#ffd166';
+          break;
+        case 'seeds':
+          this.addSeeds(5);
+          text = '+5 SEEDS';
+          color = '#ffd166';
+          break;
+        default:
+          return false;
+      }
+      this.sfx.powerup();
+      this.spawnPopup(px, py, text, color);
+      this.spawnBurst(px, py + 6, color, 10, 80);
+      this.onUIUpdate();
+      return true;
+    }
+
+    addSeeds(n) {
+      this.seedsCollected += n;
+      this.totalSeedsEarned += n;
+      this.score += 10 * n;
+    }
+
+    // ------------------------------------------------------------------ attacks
+    startPeck() {
+      const p = this.player;
+      if (!this.skills.peck || p.peckCooldown > 0 || p.kickTimer > 0) return false;
+      p.peckTimer = PHYSICS.peckDuration;
+      p.peckCooldown = PHYSICS.peckCooldown;
+      p.peckHitSet.clear();
+      this.sfx.peck();
+      return true;
+    }
+
+    startKick() {
+      const p = this.player;
+      if (!this.skills.kick || p.kickCooldown > 0 || p.peckTimer > 0) return false;
+      p.kickTimer = PHYSICS.kickDuration;
+      p.kickCooldown = PHYSICS.kickCooldown;
+      p.kickHitSet.clear();
+      p.vx = p.dir * PHYSICS.kickImpulseX;
+      if (!p.onGround) p.vy = Math.min(p.vy, PHYSICS.kickImpulseY);
+      this.sfx.kick();
+      this.spawnBurst(p.x + (p.dir > 0 ? p.w : 0), p.y + p.h - 3, '#fff9ec', 5, 55);
+      return true;
+    }
+
+    startDash(moveAxis = 0) {
+      const p = this.player;
+      if (!this.skills.dash || p.dashCooldown > 0 || p.dashTimer > 0 || p.pounding) return false;
+      if (moveAxis !== 0) p.dir = moveAxis;
+      p.dashDir = p.dir;
+      p.dashTimer = PHYSICS.dashDuration;
+      p.dashCooldown = PHYSICS.dashCooldown;
+      p.vx = p.dashDir * PHYSICS.dashSpeed;
+      p.vy = 0;
+      p.gliding = false;
+      this.sfx.dash();
+      this.spawnDust(p.x + p.w / 2, p.y + p.h, 4);
+      return true;
+    }
+
+    startPound() {
+      const p = this.player;
+      if (!this.skills.pound || p.onGround || p.pounding || p.dashTimer > 0) return false;
+      p.pounding = true;
+      p.gliding = false;
+      p.vx = 0;
+      p.vy = PHYSICS.poundVel;
+      return true;
+    }
+
+    shoot() {
+      const p = this.player;
+      const speed = PHYSICS.shotSpeed;
+      const angles = p.powerups.spread > 0 ? [-PHYSICS.spreadAngle, 0, PHYSICS.spreadAngle] : [0];
+      const sx = p.dir > 0 ? p.x + p.w : p.x - 5;
+      const sy = p.y + 5;
+      for (const a of angles) {
+        this.shots.push({ x: sx, y: sy, w: 5, h: 4, vx: Math.cos(a) * speed * p.dir, vy: Math.sin(a) * speed, life: PHYSICS.shotLife });
+      }
+      p.shootCooldown = p.powerups.hmg > 0 ? PHYSICS.hmgCooldown : PHYSICS.shootCooldown;
+      p.muzzleTimer = PHYSICS.muzzleTime;
+      this.particles.push({
+        x: p.x + p.w / 2,
+        y: p.y + 5,
+        vx: -p.dir * (30 + Math.random() * 30),
+        vy: -90 - Math.random() * 40,
+        size: 2,
+        color: '#ffd166',
+        life: 0.6,
+        maxLife: 0.6,
+        gravity: 520,
+        casing: true,
+      });
+      this.sfx.shoot();
+      return true;
+    }
+
+    getPeckHitbox() {
+      const p = this.player;
+      const reach = 12;
+      return { x: p.dir > 0 ? p.x + p.w - 2 : p.x - reach + 2, y: p.y + 1, w: reach, h: p.h - 2 };
+    }
+
+    getKickHitbox() {
+      const p = this.player;
+      const reach = 15;
+      return { x: p.dir > 0 ? p.x + p.w - 3 : p.x - reach + 3, y: p.y, w: reach, h: p.h + 2 };
+    }
+
+    // ------------------------------------------------------------------ damage
+    isPlayerProtected() {
+      const p = this.player;
+      return p.invulnTimer > 0 || p.dashTimer > 0 || p.powerups.shield > 0;
+    }
+
+    damagePlayer(amount = 1, knockDir = 0, fallHazard = false) {
+      const p = this.player;
+      if (this.state !== 'playing') return false;
+
+      if (fallHazard) {
+        // Always pull the chicken out of the pit / spikes, even while invulnerable.
+        p.x = p.lastSafeX;
+        p.y = p.lastSafeY;
+        p.vx = 0;
+        p.vy = -80;
+        p.pounding = false;
+        p.dashTimer = 0;
+        p.gliding = false;
+        if (p.invulnTimer > 0) return false;
+      } else if (this.isPlayerProtected()) {
+        return false;
+      }
+
+      p.invulnTimer = 1.15;
+      this.triggerShake(3.5, 0.2);
+      this.spawnBurst(p.x + p.w / 2, p.y + p.h / 2, '#fff9ec', 10, 95);
+
+      if (p.armor > 0) {
+        p.armor--;
+        this.sfx.armorHit();
+        this.spawnPopup(p.x + p.w / 2, p.y - 8, 'ARMOR!', '#c4d0de');
+        this.spawnDebris(p.x + p.w / 2, p.y + 4, ['#c4d0de', '#7d8a9c', '#434d5e'], 5);
+      } else {
+        p.hp = Math.max(0, p.hp - amount);
+        this.sfx.hurt();
+      }
+      this.onUIUpdate();
+
+      if (p.hp <= 0) {
+        this.state = 'lost';
+        this.saveBest();
+        this.onEnd('lost');
+        return true;
+      }
+
+      if (!fallHazard) {
+        p.pounding = false;
+        p.vy = -190;
+        p.vx = (knockDir !== 0 ? knockDir : -p.dir) * 120;
+      }
+      return true;
+    }
+
+    damageEnemy(e, dmg, dir = 0) {
+      if (!e || !e.alive) return false;
+      e.hp -= dmg;
+      e.hurtTimer = 0.2;
+      this.hitStop = Math.max(this.hitStop, 0.05);
+      const cx = e.x + e.w / 2;
+      const cy = e.y + e.h / 2;
+      this.spawnBurst(cx, cy, '#ffd166', 6, 90);
+      if (e.hp <= 0) {
+        this.defeatEnemy(e, dir);
+        return true;
+      }
+      if (dir) {
+        e.x = Math.max(e.minX, Math.min(e.maxX, e.x + dir * 6));
+      }
+      this.sfx.peck();
+      return false;
+    }
+
+    defeatEnemy(e, knockDir = 0) {
+      if (!e.alive) return;
+      const dir = knockDir || (e.dir >= 0 ? -1 : 1);
+      e.alive = false;
+      e.hp = 0;
+      e.aimTimer = 0;
+      this.enemiesDefeated++;
+      const info = this.enemyTypes[e.type] || DEFAULT_ENEMY_TYPES.beetle;
+      this.score += info.score;
+      this.hitStop = Math.max(this.hitStop, 0.08);
+      const cx = e.x + e.w / 2;
+      const cy = e.y + e.h / 2;
+      this.sfx.explosion();
+      this.spawnBurst(cx, cy, '#ffe14d', 10, 120);
+      const debrisColors = {
+        crow: ['#1f2433', '#49536e', '#d92638'],
+        rat: ['#6b5a4a', '#4f6d3a', '#c9b27c'],
+      };
+      this.spawnDebris(cx, cy, debrisColors[e.type] || ['#7d8a9c', '#434d5e', '#4f6d3a']);
+      this.spawnExplosion(cx, cy, e.type === 'armored' ? 1.5 : 1.2);
+      this.triggerShake(3.2, 0.16);
+      this.corpses.push({
+        type: e.type,
+        x: e.x,
+        y: e.y,
+        w: e.w,
+        h: e.h,
+        vx: dir * 70,
+        vy: -170,
+        rot: 0,
+        vr: dir * 9,
+        life: 1.2,
+        maxLife: 1.2,
+        dir: e.dir,
+      });
+      this.spawnPopup(cx, e.y - 4, String(info.score), '#fff3b0');
+      this.spawnDynamicSeed(e.x + 3, e.y + 2, dir * 28, -120, 0);
+    }
+
+    // ------------------------------------------------------------------ main update
+    update(dt, input) {
+      if (this.state !== 'playing') return;
+      input = input || {};
+      let step = Math.min(dt, 0.04);
+      if (this.hitStop > 0) {
+        this.hitStop = Math.max(0, this.hitStop - step);
+        step *= 0.15;
+      }
+      this.time += step;
+
+      if (this.shakeTimer > 0) {
+        this.shakeTimer = Math.max(0, this.shakeTimer - step);
+        if (this.shakeTimer === 0) this.shakeMag = 0;
+      }
+
+      this.updatePlayer(step, input);
+      if (this.state !== 'playing') return this.updateParticles(step);
+      this.updateAttackCollisions();
+      this.updateShots(step);
+      this.updateCollectibles(step);
+      this.updatePickups(step);
+      this.updateEnemies(step);
+      if (this.state === 'playing') this.updateEnemyShots(step);
+      this.updateParticles(step);
+      this.updateCamera();
+      this.checkCoopProximity();
+      if (this.state === 'playing') this.checkGoal();
+    }
+
+    updatePlayer(dt, input) {
+      const p = this.player;
+      p.animTimer += dt;
+      const dec = (k) => {
+        if (p[k] > 0) p[k] = Math.max(0, p[k] - dt);
+      };
+      dec('invulnTimer');
+      dec('peckCooldown');
+      dec('kickCooldown');
+      dec('peckTimer');
+      dec('kickTimer');
+      dec('dashCooldown');
+      dec('shootCooldown');
+      dec('landTimer');
+      dec('muzzleTimer');
+      for (const k of Object.keys(p.powerups)) {
+        if (p.powerups[k] > 0) p.powerups[k] = Math.max(0, p.powerups[k] - dt);
+      }
+
+      const moveAxis = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+
+      if (input.peckPressed) this.startPeck();
+      if (input.kickPressed) this.startKick();
+      if (input.dashPressed) this.startDash(moveAxis);
+      if (input.downPressed && !p.onGround) this.startPound();
+
+      const wantsShot = input.shootPressed || (p.powerups.hmg > 0 && input.shootHeld);
+      if (wantsShot && p.shootCooldown <= 0) this.shoot();
+
+      const dashing = p.dashTimer > 0;
+      if (dashing) {
+        p.dashTimer = Math.max(0, p.dashTimer - dt);
+        p.vx = p.dashDir * PHYSICS.dashSpeed;
+        p.vy = 0;
+        if (Math.random() < 0.5) this.spawnDust(p.x + p.w / 2, p.y + p.h, 1);
+      }
+
+      if (moveAxis !== 0 && p.kickTimer <= 0 && !dashing) p.dir = moveAxis;
+
+      if (!dashing && p.kickTimer <= 0 && !p.pounding) {
+        const targetVx = moveAxis * PHYSICS.moveSpeed;
+        const accel = p.onGround ? PHYSICS.groundAccel : PHYSICS.airAccel;
+        if (moveAxis !== 0) {
+          if (p.vx < targetVx) p.vx = Math.min(targetVx, p.vx + accel * dt);
+          else if (p.vx > targetVx) p.vx = Math.max(targetVx, p.vx - accel * dt);
+        } else {
+          const decel = p.onGround ? PHYSICS.groundFriction : PHYSICS.airAccel * 0.45;
+          if (p.vx > 0) p.vx = Math.max(0, p.vx - decel * dt);
+          else if (p.vx < 0) p.vx = Math.min(0, p.vx + decel * dt);
+        }
+      }
+
+      // Coyote & jump buffer
+      if (p.onGround) p.coyoteTimer = PHYSICS.coyoteTime;
+      else p.coyoteTimer = Math.max(0, p.coyoteTimer - dt);
+      if (input.jumpPressed) p.jumpBufferTimer = PHYSICS.jumpBuffer;
+      else p.jumpBufferTimer = Math.max(0, p.jumpBufferTimer - dt);
+
+      if (!p.pounding) {
+        if (p.jumpBufferTimer > 0 && p.coyoteTimer > 0) {
+          p.vy = PHYSICS.jumpVel;
+          p.onGround = false;
+          p.coyoteTimer = 0;
+          p.jumpBufferTimer = 0;
+          p.dashTimer = 0;
+          this.sfx.jump();
+          this.spawnDust(p.x + p.w / 2, p.y + p.h, 3);
+        } else if (input.jumpPressed && !p.onGround && this.skills.doublejump && !p.airJumpUsed) {
+          p.vy = PHYSICS.doubleJumpVel;
+          p.airJumpUsed = true;
+          p.jumpBufferTimer = 0;
+          p.dashTimer = 0;
+          p.gliding = false;
+          this.sfx.doubleJump();
+          this.spawnBurst(p.x + p.w / 2, p.y + p.h, '#fff9ec', 6, 60);
+        }
+      }
+
+      const stillDashing = p.dashTimer > 0 && dashing;
+
+      if (p.pounding) {
+        p.vx = 0;
+        p.vy = PHYSICS.poundVel;
+        p.gliding = false;
+      } else if (!stillDashing) {
+        if (!input.jumpHeld && p.vy < -110 && !p.gliding) p.vy += PHYSICS.gravity * 1.4 * dt;
+
+        const inWind = this.level.windZones.some((wz) => rectsOverlap(p, wz));
+        if (this.skills.glide && !p.onGround && input.jumpHeld && (p.vy > 0 || inWind) && p.kickTimer <= 0) {
+          p.gliding = true;
+          if (inWind) p.vy = Math.max(PHYSICS.windLiftVel, p.vy - 650 * dt);
+          else p.vy = Math.min(p.vy + PHYSICS.gravity * 0.45 * dt, PHYSICS.glideMaxFall);
+          p.glideSoundTimer -= dt;
+          if (p.glideSoundTimer <= 0) {
+            p.glideSoundTimer = 0.22;
+            this.sfx.glideFlap();
+            this.particles.push({
+              x: p.x + p.w / 2 + (Math.random() - 0.5) * 8,
+              y: p.y + p.h - 2,
+              vx: -p.vx * 0.2,
+              vy: 15,
+              size: 2,
+              color: '#fff9ec',
+              life: 0.35,
+              maxLife: 0.35,
+              gravity: 20,
+            });
+          }
+        } else {
+          p.gliding = false;
+          p.vy += PHYSICS.gravity * dt;
+          if (p.vy > PHYSICS.maxFall) p.vy = PHYSICS.maxFall;
+        }
+      } else {
+        p.gliding = false;
+      }
+
+      const wasOnGround = p.onGround;
+      const landingVy = p.vy;
+
+      p.x += p.vx * dt;
+      this.resolveHorizontalCollisions();
+
+      const prevBottom = p.y + p.h;
+      p.y += p.vy * dt;
+      p.onGround = false;
+      this.resolveVerticalCollisions(prevBottom, input.down);
+
+      if (p.onGround && !wasOnGround) {
+        p.airJumpUsed = false;
+        p.landTimer = PHYSICS.landTime;
+        if (p.pounding) {
+          this.poundImpact();
+        } else if (landingVy > 150) {
+          this.spawnDust(p.x + p.w / 2, p.y + p.h, 3);
+        }
+      }
+      if (p.onGround) p.airJumpUsed = false;
+
+      // Run dust
+      if (p.onGround && Math.abs(p.vx) > 60) {
+        p.dustTimer -= dt;
+        if (p.dustTimer <= 0) {
+          p.dustTimer = 0.1;
+          this.spawnDust(p.x + p.w / 2 - p.dir * 4, p.y + p.h, 1);
+        }
+      }
+
+      if (p.onGround) {
+        const footTx = Math.floor((p.x + p.w / 2) / TILE_SIZE);
+        const footTy = Math.floor((p.y + p.h + 2) / TILE_SIZE);
+        const under = this.getTile(footTx, footTy);
+        if (under === '#' || under === 'S' || under === '=' || under === 'U') {
+          p.lastSafeX = p.x;
+          p.lastSafeY = p.y;
+        }
+      }
+
+      if (p.y > this.level.height * TILE_SIZE + 16) {
+        this.damagePlayer(1, 0, true);
+      } else {
+        this.checkHazards();
+      }
+    }
+
+    poundImpact() {
+      const p = this.player;
+      p.pounding = false;
+      this.sfx.pound();
+      this.triggerShake(4, 0.22);
+      const cx = p.x + p.w / 2;
+      const by = p.y + p.h;
+      this.spawnExplosion(cx, by - 3, 0.6);
+      this.spawnDust(cx - 6, by, 4);
+      this.spawnDust(cx + 6, by, 4);
+      for (const e of this.level.enemies) {
+        if (!e.alive) continue;
+        const ecx = e.x + e.w / 2;
+        if (Math.abs(ecx - cx) <= PHYSICS.poundRadius + e.w / 2 && Math.abs(e.y + e.h - by) <= 20) {
+          this.damageEnemy(e, 3, ecx < cx ? -1 : 1);
+        }
+      }
+      for (let i = this.enemyShots.length - 1; i >= 0; i--) {
+        const s = this.enemyShots[i];
+        if (Math.abs(s.x - cx) < PHYSICS.poundRadius && Math.abs(s.y - by) < 20) this.enemyShots.splice(i, 1);
+      }
+    }
+
+    resolveHorizontalCollisions() {
+      const p = this.player;
+      const topTile = Math.floor((p.y + 1) / TILE_SIZE);
+      const bottomTile = Math.floor((p.y + p.h - 1) / TILE_SIZE);
+      if (p.vx > 0) {
+        const rightTile = Math.floor((p.x + p.w) / TILE_SIZE);
+        for (let ty = topTile; ty <= bottomTile; ty++) {
+          if (isSolidTile(this.getTile(rightTile, ty))) {
+            p.x = rightTile * TILE_SIZE - p.w;
+            p.vx = 0;
+            break;
+          }
+        }
+      } else if (p.vx < 0) {
+        const leftTile = Math.floor(p.x / TILE_SIZE);
+        for (let ty = topTile; ty <= bottomTile; ty++) {
+          if (isSolidTile(this.getTile(leftTile, ty))) {
+            p.x = (leftTile + 1) * TILE_SIZE;
+            p.vx = 0;
+            break;
+          }
+        }
+      }
+    }
+
+    resolveVerticalCollisions(prevBottom, dropThrough) {
+      const p = this.player;
+      const leftTile = Math.floor((p.x + 1) / TILE_SIZE);
+      const rightTile = Math.floor((p.x + p.w - 1) / TILE_SIZE);
+
+      if (p.vy >= 0) {
+        const bottomTile = Math.floor((p.y + p.h) / TILE_SIZE);
+        const tileTop = bottomTile * TILE_SIZE;
+        if (p.pounding) {
+          for (let tx = leftTile; tx <= rightTile; tx++) {
+            const ch = this.getTile(tx, bottomTile);
+            if (ch === 'W' || ch === 'R') {
+              this.breakCrateTile(tx, bottomTile, 2);
+              this.hitStop = Math.max(this.hitStop, 0.04);
+            } else if (ch === 'M') {
+              this.openBox(tx, bottomTile);
+            }
+          }
+        }
+        for (let tx = leftTile; tx <= rightTile; tx++) {
+          const ch = this.getTile(tx, bottomTile);
+          if (isSolidTile(ch)) {
+            if (ch === 'B') {
+              p.y = tileTop - p.h;
+              p.vy = PHYSICS.bounceVel;
+              p.onGround = false;
+              p.pounding = false;
+              p.airJumpUsed = false;
+              this.sfx.bounce();
+              this.spawnBurst(tx * TILE_SIZE + 8, tileTop, '#ffd166', 7, 70);
+              this.springFx.push({ tx, ty: bottomTile, life: 0.18 });
+              return;
+            }
+            p.y = tileTop - p.h;
+            p.vy = 0;
+            p.onGround = true;
+            return;
+          } else if (isOneWayTile(ch) && !dropThrough && prevBottom <= tileTop + 4) {
+            p.y = tileTop - p.h;
+            p.vy = 0;
+            p.onGround = true;
+            return;
+          }
+        }
+      } else if (p.vy < 0) {
+        const topTile = Math.floor(p.y / TILE_SIZE);
+        // Prefer the column under the chicken's head centre for box bumps.
+        const centerTx = Math.floor((p.x + p.w / 2) / TILE_SIZE);
+        const order = [centerTx];
+        for (let tx = leftTile; tx <= rightTile; tx++) if (tx !== centerTx) order.push(tx);
+        for (const tx of order) {
+          const ch = this.getTile(tx, topTile);
+          if (isSolidTile(ch)) {
+            if (ch === 'M') this.openBox(tx, topTile);
+            else if (ch === 'U') this.bumpFx.push({ tx, ty: topTile, life: 0.1 });
+            p.y = (topTile + 1) * TILE_SIZE;
+            p.vy = 0;
+            return;
+          }
+        }
+      }
+    }
+
+    checkHazards() {
+      const p = this.player;
+      const leftTile = Math.floor((p.x + 2) / TILE_SIZE);
+      const rightTile = Math.floor((p.x + p.w - 2) / TILE_SIZE);
+      const topTile = Math.floor((p.y + 3) / TILE_SIZE);
+      const bottomTile = Math.floor((p.y + p.h - 1) / TILE_SIZE);
+      for (let ty = topTile; ty <= bottomTile; ty++) {
+        for (let tx = leftTile; tx <= rightTile; tx++) {
+          if (this.getTile(tx, ty) === '^') {
+            this.damagePlayer(1, 0, true);
+            return;
+          }
+        }
+      }
+    }
+
+    // ------------------------------------------------------------------ melee
+    updateAttackCollisions() {
+      const p = this.player;
+      if (p.peckTimer > 0) this.applyAttackBox(this.getPeckHitbox(), 'peck', p.peckHitSet);
+      if (p.kickTimer > 0) this.applyAttackBox(this.getKickHitbox(), 'kick', p.kickHitSet);
+    }
+
+    applyAttackBox(box, kind, hitSet) {
+      const tx1 = Math.floor(box.x / TILE_SIZE);
+      const tx2 = Math.floor((box.x + box.w) / TILE_SIZE);
+      const ty1 = Math.floor(box.y / TILE_SIZE);
+      const ty2 = Math.floor((box.y + box.h) / TILE_SIZE);
+
+      for (let ty = ty1; ty <= ty2; ty++) {
+        for (let tx = tx1; tx <= tx2; tx++) {
+          const key = `t:${tx},${ty}`;
+          if (hitSet.has(key)) continue;
+          const ch = this.getTile(tx, ty);
+          if (ch === 'W') {
+            hitSet.add(key);
+            this.breakCrateTile(tx, ty, 2);
+          } else if (ch === 'R') {
+            hitSet.add(key);
+            if (kind === 'kick') {
+              this.breakCrateTile(tx, ty, 2);
+            } else {
+              this.sfx.ping();
+              this.spawnSpark(tx * TILE_SIZE + (this.player.dir > 0 ? 1 : 15), box.y + box.h / 2);
+              this.spawnPopup(tx * TILE_SIZE + 8, ty * TILE_SIZE - 4, 'NEED KICK!', '#f4a261');
+            }
+          } else if (ch === 'M') {
+            hitSet.add(key);
+            this.openBox(tx, ty);
+          }
+        }
+      }
+
+      // Parry enemy projectiles
+      for (let i = this.enemyShots.length - 1; i >= 0; i--) {
+        const s = this.enemyShots[i];
+        if (rectsOverlap(box, s)) {
+          this.enemyShots.splice(i, 1);
+          this.sfx.ping();
+          this.spawnSpark(s.x + s.w / 2, s.y + s.h / 2, '#ffffff');
+          this.spawnPopup(s.x, s.y - 6, 'PARRY!', '#7fd8ff');
+          this.score += 20;
+        }
+      }
+
+      for (let i = 0; i < this.level.enemies.length; i++) {
+        const e = this.level.enemies[i];
+        if (!e.alive) continue;
+        const key = `e:${i}`;
+        if (hitSet.has(key)) continue;
+        if (rectsOverlap(box, e)) {
+          hitSet.add(key);
+          this.triggerShake(kind === 'kick' ? 3 : 1.8, 0.12);
+          this.spawnExplosion(e.x + e.w / 2 + knockDirFor(this.player, e) * 4, e.y + e.h / 2, 0.45);
+          this.damageEnemy(e, kind === 'kick' ? 3 : 1, this.player.dir);
+        }
+      }
+    }
+
+    // ------------------------------------------------------------------ projectiles
+    updateShots(dt) {
+      for (let i = this.shots.length - 1; i >= 0; i--) {
+        const s = this.shots[i];
+        s.life -= dt;
+        s.x += s.vx * dt;
+        s.y += s.vy * dt;
+        let dead = s.life <= 0;
+        if (!dead) {
+          const tx = Math.floor((s.x + s.w / 2) / TILE_SIZE);
+          const ty = Math.floor((s.y + s.h / 2) / TILE_SIZE);
+          const ch = this.getTile(tx, ty);
+          if (ch === 'M') {
+            this.openBox(tx, ty);
+            dead = true;
+          } else if (isSolidTile(ch)) {
+            this.spawnSpark(s.x + s.w / 2, s.y + s.h / 2, '#fff9ec');
+            dead = true;
+          }
+        }
+        if (!dead) {
+          for (const e of this.level.enemies) {
+            if (!e.alive || !rectsOverlap(s, e)) continue;
+            dead = true;
+            if (e.type === 'armored') {
+              this.sfx.ping();
+              this.spawnSpark(s.x + s.w / 2, s.y + s.h / 2, '#ffffff');
+            } else {
+              this.spawnSpark(s.x + s.w / 2, s.y + s.h / 2, '#ffd166');
+              this.damageEnemy(e, 1, s.vx >= 0 ? 1 : -1);
+            }
+            break;
+          }
+        }
+        if (dead) this.shots.splice(i, 1);
+      }
+    }
+
+    fireEnemyShot(e, type, vx, vy) {
+      const sizes = { shell: [6, 4], bullet: [4, 3], bomb: [6, 6] };
+      const [w, h] = sizes[type];
+      const x = type === 'bomb' ? e.x + e.w / 2 - w / 2 : e.dir > 0 ? e.x + e.w : e.x - w;
+      const y = type === 'bomb' ? e.y + e.h : e.y + 5;
+      this.enemyShots.push({ x, y, w, h, vx, vy, type, life: type === 'bomb' ? 3 : 2.2 });
+      e.muzzle = 0.08;
+      this.sfx.enemyShoot();
+    }
+
+    updateEnemyShots(dt) {
+      const p = this.player;
+      for (let i = this.enemyShots.length - 1; i >= 0; i--) {
+        const s = this.enemyShots[i];
+        s.life -= dt;
+        if (s.type === 'bomb') s.vy += 420 * dt;
+        s.x += s.vx * dt;
+        s.y += s.vy * dt;
+        const cx = s.x + s.w / 2;
+        const cy = s.y + s.h / 2;
+        let remove = s.life <= 0;
+
+        if (!remove && rectsOverlap(s, p)) {
+          remove = true;
+          if (p.powerups.shield > 0) {
+            this.sfx.ping();
+            this.spawnSpark(cx, cy, '#7fd8ff');
+          } else if (s.type === 'bomb') {
+            this.explodeBomb(s);
+          } else if (p.dashTimer > 0) {
+            remove = false; // dash through
+          } else {
+            this.damagePlayer(1, s.vx >= 0 ? 1 : -1);
+            this.spawnSpark(cx, cy);
+          }
+        }
+        if (!remove) {
+          const ch = this.getTile(Math.floor(cx / TILE_SIZE), Math.floor(cy / TILE_SIZE));
+          if (isSolidTile(ch) || s.y > this.level.height * TILE_SIZE) {
+            remove = true;
+            if (s.type === 'bomb') this.explodeBomb(s);
+            else this.spawnSpark(cx, cy, '#fff9ec');
+          }
+        }
+        if (remove) this.enemyShots.splice(i, 1);
+        if (this.state !== 'playing') return;
+      }
+    }
+
+    explodeBomb(s) {
+      const cx = s.x + s.w / 2;
+      const cy = s.y + s.h / 2;
+      this.spawnExplosion(cx, cy, 0.8);
+      this.sfx.explosion();
+      this.triggerShake(2.5, 0.14);
+      const p = this.player;
+      const px = p.x + p.w / 2;
+      const py = p.y + p.h / 2;
+      if (Math.hypot(px - cx, py - cy) <= 22 && p.powerups.shield <= 0) {
+        this.damagePlayer(1, px < cx ? -1 : 1);
+      }
+    }
+
+    // ------------------------------------------------------------------ collectibles
+    updateCollectibles(dt) {
+      const p = this.player;
+      const pcx = p.x + p.w / 2;
+      const pcy = p.y + p.h / 2;
+      const magnet = p.powerups.magnet > 0;
+
+      for (const s of this.level.seeds) {
+        if (s.collected) continue;
+        if (magnet) {
+          const dx = pcx - (s.x + s.w / 2);
+          const dy = pcy - (s.y + s.h / 2);
+          const d = Math.hypot(dx, dy);
+          if (d < PHYSICS.magnetRadius && d > 0.001) {
+            const sp = 240 * dt;
+            s.x += (dx / d) * Math.min(sp, d);
+            s.y += (dy / d) * Math.min(sp, d);
+            s.dynamic = false;
+            s.vx = 0;
+            s.vy = 0;
+          }
+        }
+        if (s.dynamic) {
+          s.vy += 450 * dt;
+          s.x += s.vx * dt;
+          s.y += s.vy * dt;
+          const bottomTile = Math.floor((s.y + s.h) / TILE_SIZE);
+          const centerTile = Math.floor((s.x + s.w / 2) / TILE_SIZE);
+          const ch = this.getTile(centerTile, bottomTile);
+          if ((isSolidTile(ch) || isOneWayTile(ch)) && s.vy > 0) {
+            s.y = bottomTile * TILE_SIZE - s.h;
+            s.vy = 0;
+            s.vx = 0;
+            s.dynamic = false;
+          } else if (s.y > this.level.height * TILE_SIZE) {
+            s.collected = true; // lost in a pit
+            continue;
+          }
+        }
+        if (rectsOverlap(p, s)) {
+          s.collected = true;
+          this.addSeeds(1);
+          this.sfx.seed();
+          this.spawnBurst(s.x + 4, s.y + 5, '#ffd166', 6, 65);
+          this.spawnPopup(s.x + 4, s.y - 4, '+1', '#ffd166');
+          this.onUIUpdate();
+        }
+      }
+
+      for (const h of this.level.hearts) {
+        if (h.collected || !rectsOverlap(p, h)) continue;
+        h.collected = true;
+        if (p.hp < p.maxHp) {
+          p.hp++;
+          this.sfx.heart();
+          this.spawnBurst(h.x + 6, h.y + 5, '#e63946', 8, 70);
+          this.spawnPopup(h.x + 6, h.y - 4, '+1 HEART', '#ff758f');
+        } else {
+          this.addSeeds(2);
+          this.sfx.seed();
+          this.spawnPopup(h.x + 6, h.y - 4, '+2 SEEDS', '#ffd166');
+        }
+        this.onUIUpdate();
+      }
+    }
+
+    updatePickups(dt) {
+      const p = this.player;
+      const list = this.level.pickups;
+      for (let i = list.length - 1; i >= 0; i--) {
+        const k = list[i];
+        if (k.collected) {
+          list.splice(i, 1);
+          continue;
+        }
+        k.age = (k.age || 0) + dt;
+        if (k.vy !== 0 || !k.grounded) {
+          k.vy = Math.min(k.vy + 520 * dt, 300);
+          k.x += (k.vx || 0) * dt;
+          const prevBottom = k.y + k.h;
+          k.y += k.vy * dt;
+          if (k.vy > 0) {
+            const bt = Math.floor((k.y + k.h) / TILE_SIZE);
+            const ctx = Math.floor((k.x + k.w / 2) / TILE_SIZE);
+            const ch = this.getTile(ctx, bt);
+            const top = bt * TILE_SIZE;
+            if (isSolidTile(ch) || (isOneWayTile(ch) && prevBottom <= top + 4)) {
+              k.y = top - k.h;
+              k.vy = 0;
+              k.vx = 0;
+              k.grounded = true;
+            }
+          }
+          if (k.y > this.level.height * TILE_SIZE + 32) {
+            list.splice(i, 1);
+            continue;
+          }
+        }
+        if (k.age > 0.12 && rectsOverlap(p, k)) {
+          k.collected = true;
+          this.applyPickup(k.type, k.x + k.w / 2, k.y - 4);
+          list.splice(i, 1);
+        }
+      }
+    }
+
+    // ------------------------------------------------------------------ enemies
+    clampEnemy(e) {
+      if (e.x < e.minX) e.x = e.minX;
+      if (e.x > e.maxX) e.x = e.maxX;
+    }
+
+    patrol(e, dt, speed) {
+      if (Math.abs(e.vx) < 0.001 && speed > 0) e.vx = (e.dir || 1) * speed;
+      else if (speed > 0) e.vx = Math.sign(e.vx) * speed;
+      else e.vx = 0;
+      e.x += e.vx * dt;
+      if (e.x <= e.minX) {
+        e.x = e.minX;
+        if (e.vx < 0) e.vx = -e.vx;
+      } else if (e.x >= e.maxX) {
+        e.x = e.maxX;
+        if (e.vx > 0) e.vx = -e.vx;
+      }
+      if (e.vx !== 0) e.dir = e.vx > 0 ? 1 : -1;
+    }
+
+    updateEnemies(dt) {
+      const p = this.player;
+      const pcx = p.x + p.w / 2;
+      const pcy = p.y + p.h / 2;
+      const cdScale = Math.max(0.45, 1 - (this.stage - 1) * 0.08);
+
+      for (const e of this.level.enemies) {
+        if (!e.alive) continue;
+        if (!e._norm) this.normalizeEnemy(e);
+        if (e.hurtTimer > 0) e.hurtTimer = Math.max(0, e.hurtTimer - dt);
+        if (e.muzzle > 0) e.muzzle = Math.max(0, e.muzzle - dt);
+        if (e.fireCooldown > 0) e.fireCooldown = Math.max(0, e.fireCooldown - dt);
+
+        const ecx = e.x + e.w / 2;
+        const ecy = e.y + e.h / 2;
+        const dx = pcx - ecx;
+        const dy = pcy - ecy;
+        const speed = e.speed;
+
+        if (e.type === 'crow') {
+          this.patrol(e, dt, speed);
+          e.y = e.baseY + Math.sin(this.time * 3.4 + e.phase) * 10;
+          if (e.aimTimer > 0) {
+            e.aimTimer = Math.max(0, e.aimTimer - dt);
+            if (e.aimTimer === 0) {
+              this.fireEnemyShot(e, 'bomb', e.vx * 0.3, 20);
+              e.fireCooldown = 2.0 * cdScale;
+            }
+          } else if (e.fireCooldown <= 0 && Math.abs(dx) < 18 && dy > 0 && dy < 200) {
+            e.aimTimer = 0.2;
+          }
+        } else if (e.type === 'beetle') {
+          if (e.aimTimer > 0) {
+            e.aimTimer = Math.max(0, e.aimTimer - dt);
+            if (e.aimTimer === 0) {
+              this.fireEnemyShot(e, 'shell', e.dir * 130, 0);
+              e.fireCooldown = 2.2 * cdScale;
+            }
+          } else {
+            this.patrol(e, dt, speed);
+            if (e.fireCooldown <= 0 && dx * e.dir > 0 && Math.abs(dx) < 170 && Math.abs(dy) < 20) {
+              e.aimTimer = 0.35;
+            }
+          }
+        } else if (e.type === 'rat') {
+          const inRange = Math.abs(dx) < 220 && Math.abs(dy) < 90;
+          if (e.aimTimer > 0) {
+            e.dir = dx >= 0 ? 1 : -1;
+            e.aimTimer = Math.max(0, e.aimTimer - dt);
+            if (e.aimTimer === 0) {
+              const d = Math.hypot(dx, dy) || 1;
+              const sp = 150;
+              this.fireEnemyShot(e, 'bullet', (dx / d) * sp, (dy / d) * sp);
+              e.fireCooldown = 1.8 * cdScale;
+            }
+          } else if (inRange) {
+            e.dir = dx >= 0 ? 1 : -1;
+            e.vx = e.dir * Math.abs(e.vx || speed);
+            if (e.fireCooldown <= 0) e.aimTimer = 0.45;
+          } else {
+            this.patrol(e, dt, speed);
+          }
+        } else if (e.type === 'armored') {
+          if (e.state === 'windup') {
+            e.stateTimer -= dt;
+            e.aimTimer = Math.max(0, e.stateTimer);
+            if (e.stateTimer <= 0) {
+              e.state = 'charge';
+              e.stateTimer = 1.0;
+              e.aimTimer = 0;
+              e.muzzle = 0.08;
+            }
+          } else if (e.state === 'charge') {
+            e.stateTimer -= dt;
+            e.x += e.dir * 100 * dt;
+            let hitEdge = false;
+            if (e.x <= e.minX || e.x >= e.maxX) hitEdge = true;
+            this.clampEnemy(e);
+            if (Math.random() < 0.4) this.spawnDust(e.x + e.w / 2, e.y + e.h, 1);
+            if (e.stateTimer <= 0 || hitEdge) {
+              e.state = 'rest';
+              e.stateTimer = 0.8;
+            }
+          } else if (e.state === 'rest') {
+            e.stateTimer -= dt;
+            if (e.stateTimer <= 0) {
+              e.state = 'patrol';
+              e.fireCooldown = 1.5 * cdScale;
+              e.vx = e.dir * speed;
+            }
+          } else {
+            this.patrol(e, dt, speed);
+            if (e.fireCooldown <= 0 && Math.abs(dx) < 140 && Math.abs(dy) < 20) {
+              e.dir = dx >= 0 ? 1 : -1;
+              e.vx = e.dir * Math.max(speed, 1);
+              e.state = 'windup';
+              e.stateTimer = 0.35;
+              e.aimTimer = 0.35;
+            }
+          }
+        } else {
+          this.patrol(e, dt, speed);
+        }
+        this.clampEnemy(e);
+
+        // Contact with player
+        if (!rectsOverlap(p, e)) continue;
+        const stomping = p.vy > 0 && p.y + p.h - p.vy * dt <= e.y + 6;
+        if (stomping || (p.pounding && p.y + p.h <= e.y + 8)) {
+          if (p.pounding) {
+            p.pounding = false;
+            p.vy = -230;
+            this.sfx.pound();
+            this.triggerShake(4, 0.2);
+            this.defeatEnemy(e, knockDirFor(p, e) * -1);
+          } else if (e.type === 'armored') {
+            p.vy = -245;
+            this.sfx.bounce();
+            this.spawnPopup(e.x + 7, e.y - 6, 'ARMORED!', '#edf2f4');
+          } else {
+            p.vy = -230;
+            this.defeatEnemy(e, p.dir);
+          }
+          p.airJumpUsed = false;
+        } else if (p.dashTimer <= 0) {
+          this.damagePlayer(1, knockDirFor(p, e), false);
+          if (this.state !== 'playing') return;
+        }
+      }
+    }
+
+    // ------------------------------------------------------------------ particles & fx
+    updateParticles(dt) {
+      for (let i = this.particles.length - 1; i >= 0; i--) {
+        const pt = this.particles[i];
+        pt.life -= dt;
+        if (pt.life <= 0) {
+          this.particles.splice(i, 1);
+          continue;
+        }
+        pt.vy += pt.gravity * dt;
+        pt.x += pt.vx * dt;
+        pt.y += pt.vy * dt;
+      }
+      for (let i = this.explosions.length - 1; i >= 0; i--) {
+        this.explosions[i].life -= dt;
+        if (this.explosions[i].life <= 0) this.explosions.splice(i, 1);
+      }
+      for (let i = this.corpses.length - 1; i >= 0; i--) {
+        const c = this.corpses[i];
+        c.life -= dt;
+        if (c.life <= 0) {
+          this.corpses.splice(i, 1);
+          continue;
+        }
+        c.vy += 600 * dt;
+        c.x += c.vx * dt;
+        c.y += c.vy * dt;
+        c.rot += c.vr * dt;
+      }
+      for (const list of [this.springFx, this.bumpFx]) {
+        for (let i = list.length - 1; i >= 0; i--) {
+          list[i].life -= dt;
+          if (list[i].life <= 0) list.splice(i, 1);
+        }
+      }
+      for (let i = this.popups.length - 1; i >= 0; i--) {
+        const pop = this.popups[i];
+        pop.life -= dt;
+        pop.y -= 18 * dt;
+        if (pop.life <= 0) this.popups.splice(i, 1);
+      }
+    }
+
+    updateCamera(snap = false) {
+      const p = this.player;
+      const targetX = p.x + p.w / 2 - VIEW_W * 0.4 + p.dir * 26;
+      const maxCamX = Math.max(0, this.level.width * TILE_SIZE - VIEW_W);
+      const clampedX = Math.max(0, Math.min(maxCamX, targetX));
+      const targetY = p.y - VIEW_H * 0.55;
+      const maxCamY = Math.max(0, this.level.height * TILE_SIZE - VIEW_H);
+      const clampedY = Math.max(0, Math.min(maxCamY, targetY));
+      if (snap) {
+        this.camera.x = clampedX;
+        this.camera.y = clampedY;
+        return;
+      }
+      this.camera.x += (clampedX - this.camera.x) * 0.16;
+      this.camera.y += (clampedY - this.camera.y) * 0.14;
+    }
+
+    checkCoopProximity() {
+      const p = this.player;
+      this.nearCoop = this.level.coops.some((c) => rectsOverlap(p, { x: c.x - 10, y: c.y - 24, w: c.w + 20, h: c.h + 10 }));
+    }
+
+    checkGoal() {
+      if (!rectsOverlap(this.player, this.level.goal)) return;
+      this.state = 'won';
+      this.score += 1000 * this.stage;
+      this.saveBest();
+      this.sfx.victory();
+      this.spawnBurst(this.level.goal.x + 8, this.level.goal.y + 8, '#ffd166', 24, 140);
+      this.onUIUpdate();
+      this.onEnd('won');
+    }
+  }
+
+  global.ChickenGameEngine = {
+    ChickenGame,
+    PHYSICS,
+    VIEW_W,
+    VIEW_H,
+    TILE_SIZE,
+    isSolidTile,
+    isOneWayTile,
+    rectsOverlap,
+  };
+})(typeof window !== 'undefined' ? window : globalThis);
