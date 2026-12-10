@@ -2,7 +2,7 @@
   'use strict';
 
   // =====================================================================
-  // Cluck & Dash v2 — seeded procedural level generator
+  // Mother Clucker — seeded procedural level generator
   // Deterministic for (seed, stage). Node-safe (no DOM access).
   // =====================================================================
 
@@ -87,6 +87,50 @@
     return 40 + 20 * (n - 1);
   }
 
+  // Mission variants: each mission rolls one, so runs don't feel the same.
+  // mix: multipliers for ground enemy types; seg: multipliers for segment weights.
+  const VARIANTS = [
+    { id: 'frontline', name: 'FRONT LINE', tagline: 'Standard assault. Push through!' },
+    {
+      id: 'crows', name: 'CROW SWARM', tagline: 'The skies are full of feathers.',
+      crowMul: 3.2, crowsEarly: true, seg: { bridge: 1.7, pit: 1.3, bounce: 1.4 },
+    },
+    {
+      id: 'armor', name: 'ARMORED DIVISION', tagline: 'Crabs and beetle tanks. Bring a kick!',
+      mix: { armored: 2.6, beetle: 1.3, rat: 0.5 }, enemyMul: 1.15, seg: { arena: 1.7, crate: 1.6 },
+    },
+    {
+      id: 'rats', name: 'RAT PATROL', tagline: 'Snipers in every bunker.',
+      mix: { rat: 3.2, armored: 0.6 }, seg: { bunker: 2.4, step: 1.4 },
+    },
+    {
+      id: 'gold', name: 'GOLD RUSH', tagline: 'Loot everywhere. Grab it all!',
+      seedMul: 1.7, minBoxes: 7, enemyMul: 0.75, seg: { bounce: 2.2, bridge: 1.4, arena: 0.6 },
+    },
+    {
+      id: 'ambush', name: 'AMBUSH ALLEY', tagline: "They know you're coming.",
+      minAmbush: 3, seg: { arena: 0.4 },
+    },
+    {
+      id: 'rescue', name: 'CHICK RESCUE', tagline: 'The rats took our chicks. Get them back!',
+      minCages: 5,
+    },
+  ];
+  const VARIANT_IDS = VARIANTS.map((v) => v.id);
+  function getVariant(id) {
+    return VARIANTS.find((v) => v.id === id) || VARIANTS[0];
+  }
+
+  // Deterministic mission flavour: stage 1 is always a desert Front Line;
+  // later stages never repeat the previous mission's variant or theme.
+  function pickMission(seed, stage, prevVariant, prevTheme) {
+    if (stage <= 1) return { variant: 'frontline', theme: 'desert' };
+    const r = mulberry32((seed ^ 0x9e3779b9 ^ Math.imul(stage, 0x85ebca6b)) >>> 0);
+    const vs = VARIANT_IDS.filter((id) => id !== prevVariant);
+    const ts = THEMES.filter((t) => t !== prevTheme);
+    return { variant: vs[Math.floor(r() * vs.length)], theme: ts[Math.floor(r() * ts.length)] };
+  }
+
   const SOLID = { '#': 1, S: 1, W: 1, R: 1, B: 1, M: 1, U: 1 };
   function isSolid(ch) {
     return SOLID[ch] === 1;
@@ -130,6 +174,7 @@
     const enemies = [];
     const windZones = [];
     const coops = [];
+    const cages = [];
     const occupied = new Set();
 
     const b = {
@@ -140,7 +185,11 @@
       enemies,
       windZones,
       coops,
+      cages,
       boxCount: 0,
+      reserve(tx, ty) {
+        occupied.add(tx + ',' + ty);
+      },
       get(tx, ty) {
         if (tx < 0 || tx >= maxWidth || ty < 0 || ty >= H) return '#';
         return tiles[ty][tx];
@@ -200,6 +249,15 @@
         b.boxCount++;
         return true;
       },
+      // A chick cage sitting in tile (tx, ty); the tile below must be standable.
+      addCage(tx, ty) {
+        if (!b.free(tx, ty)) return false;
+        const below = b.get(tx, ty + 1);
+        if (!(isSolid(below) || below === '=') || below === 'M') return false;
+        occupied.add(tx + ',' + ty);
+        cages.push({ x: tx * TILE_SIZE + 1, y: ty * TILE_SIZE + 2, w: 14, h: 14, hp: 2, broken: false });
+        return true;
+      },
       addCoop(tx, gy) {
         coops.push({ x: tx * TILE_SIZE, y: gy * TILE_SIZE, w: 24, h: 22 });
       },
@@ -230,6 +288,8 @@
         enemies: b.enemies,
         windZones: b.windZones,
         coops: b.coops,
+        cages: b.cages,
+        ambushes: [],
       },
       extra
     );
@@ -244,6 +304,11 @@
     const stage = Math.max(1, Math.floor(opts.stage || 1));
     const rng = mulberry32((seed ^ Math.imul(stage, 0x27d4eb2d) ^ 0x5bd1e995) >>> 0);
     const bossStage = isBossStage(stage);
+    const auto = pickMission(seed, stage, opts.prevVariant, opts.prevTheme);
+    const V = getVariant(VARIANT_IDS.includes(opts.variant) ? opts.variant : auto.variant);
+    const theme = THEMES.includes(opts.theme) ? opts.theme : auto.theme;
+    const segMul = (k) => (V.seg && V.seg[k] !== undefined ? V.seg[k] : 1);
+    const enemyMul = V.enemyMul || 1;
     // Boss missions are a bit shorter: the arena is the climax.
     const targetLen = Math.round(Math.min(150 + stage * 18, 260) * (bossStage ? 0.75 : 1));
     const MAXW = targetLen + 80;
@@ -290,13 +355,17 @@
     }
 
     function groundType() {
-      const r = rng();
-      const pRat = Math.min(0.1 + 0.06 * diff, 0.38);
-      const pArm = Math.min(0.07 + 0.05 * diff, 0.3);
-      if (r < pRat) return 'rat';
-      if (r < pRat + pArm) return 'armored';
+      const mix = V.mix || {};
+      const wRat = Math.min(0.1 + 0.06 * diff, 0.38) * (mix.rat || 1);
+      const wArm = Math.min(0.07 + 0.05 * diff, 0.3) * (mix.armored || 1);
+      const wBee = Math.max(0.2, 1 - 0.16 - 0.11 * diff) * (mix.beetle || 1);
+      const r = rng() * (wRat + wArm + wBee);
+      if (r < wRat) return 'rat';
+      if (r < wRat + wArm) return 'armored';
       return 'beetle';
     }
+    const crowOk = stage >= 2 || V.crowsEarly;
+    const crowMul = V.crowMul || 1;
 
     // Ground enemy patrolling columns a..c standing on row `row`.
     function groundEnemy(type, a, c, row) {
@@ -340,6 +409,11 @@
       return b.addBox(tx, ty);
     }
     const heartChance = Math.max(0.03, 0.14 - 0.02 * diff);
+    const MAX_CAGES = Math.max(4, V.minCages || 0) + 1;
+    function cageAt(tx, ty) {
+      if (b.cages.length >= MAX_CAGES) return false;
+      return b.addCage(tx, ty);
+    }
 
     // ---------------- segments ----------------
     let x = 0;
@@ -368,8 +442,8 @@
         if (chance(0.25) && bx + 1 <= z - 1) box(bx + 1, gy - 4);
       }
       if (!noEnemy) {
-        if (chance(0.3 + 0.07 * diff)) groundEnemy(groundType(), a + 1, z - 1, gy);
-        if (stage >= 2 && chance(0.08 + 0.04 * diff)) crow(a, z, gy);
+        if (chance((0.3 + 0.07 * diff) * enemyMul)) groundEnemy(groundType(), a + 1, z - 1, gy);
+        if (crowOk && chance((0.08 + 0.04 * diff) * crowMul)) crow(a, z, gy);
       }
       if (chance(heartChance)) b.addHeart(z - 1, gy - 1);
     }
@@ -449,10 +523,11 @@
           for (let k = sx; k <= ex; k++) b.set(k, skyRow, '=');
           seedLine(sx, ex, skyRow - 1);
           const mx = sx + ((ex - sx) >> 1);
+          if (chance(0.45)) cageAt(ex, skyRow - 1);
           if (!(skyRow - 4 >= 1 && box(mx, skyRow - 4))) b.addHeart(mx, skyRow - 2);
         }
       }
-      if (stage >= 2 && chance(0.15 + 0.05 * diff)) crow(start, landing - 1, minRow);
+      if (crowOk && chance((0.15 + 0.05 * diff) * crowMul)) crow(start, landing - 1, minRow);
       gy = ng;
     }
 
@@ -472,6 +547,7 @@
       const ta = x;
       const tail = ri(2, 4);
       for (let i = 0; i < tail; i++) b.ground(x++, gy);
+      if (chance(0.3)) cageAt(wa, gy - h - 1);
       seedLine(wa, wa + wcols - 1, gy - h - 2);
       b.addSeed(ta, gy - 1);
       if (tail >= 3 && chance(0.25 + 0.05 * diff)) groundEnemy(groundType(), ta, ta + tail - 1, gy);
@@ -500,6 +576,7 @@
       // treasure inside
       b.addSeed(ba + 1, gy - 1);
       b.addSeed(ba + 3, gy - 1);
+      if (chance(0.35)) cageAt(ba + 2, gy - 1);
       if (chance(0.55)) b.addHeart(ba + 2, gy - 1);
       else b.addSeed(ba + 2, gy - 1);
       if (chance(0.5)) box(ba + 2, gy - 2);
@@ -516,6 +593,7 @@
       walk[a + 2] = gy - 1;
       const br = gy - 6;
       for (let k = a + 2; k <= a + 6; k++) b.set(k, br, '=');
+      if (chance(0.4)) cageAt(a + 6, br - 1);
       seedLine(a + 3, a + 6, br - 1);
       if (!(br - 4 >= 1 && box(a + 4, br - 4))) b.addHeart(a + 4, br - 2);
       if (chance(0.3)) b.addHeart(a + 6, br - 2);
@@ -536,10 +614,61 @@
       const hi = z - 2;
       const n = ri(2, 3) + (stage >= 4 ? 1 : 0) + (stage >= 7 ? 1 : 0);
       for (let i = 0; i < n; i++) groundEnemy(i === 0 && stage >= 3 ? pick(['rat', 'armored']) : groundType(), lo, hi, gy);
-      if (stage >= 2 && chance(0.3 + 0.05 * diff)) crow(a, z, gy);
+      if (crowOk && chance((0.3 + 0.05 * diff) * crowMul)) crow(a, z, gy);
+      if (chance(0.35)) cageAt(hi, gy - 1); // guarded by the arena squad
       seedLine(lo + 1, hi - 1, gy - 2, 2);
       if (chance(0.6)) box(a + (len >> 1), gy - 4);
       if (chance(heartChance * 2)) b.addHeart(hi, gy - 1);
+    }
+
+    // Ambush: a flat killing floor. When the hero walks in, shutters slam down on
+    // both sides, the camera locks and enemy waves drop from the sky.
+    const ambushes = [];
+    function segAmbush() {
+      const AW = 18; // wall col, 16 interior cols, wall col
+      for (let i = 0; i < 2; i++) b.ground(x++, gy);
+      const row = Math.max(gy, 11);
+      const a = x;
+      for (let i = 0; i < AW; i++) b.ground(x++, row);
+      gy = row;
+      const z = a + AW - 1;
+      for (const wc of [a, z]) for (let y = row - 6; y < row; y++) b.reserve(wc, y);
+      const lo = a + 2;
+      const hi = z - 2;
+      const ground = (t) => {
+        const minX = lo * TILE_SIZE;
+        const maxX = hi * TILE_SIZE + 2;
+        const px = Math.round(minX + rng() * (maxX - minX));
+        const py = row * TILE_SIZE - 14;
+        return makeEnemy(t, px, py, minX, maxX, py);
+      };
+      const flyer = () => {
+        const minX = lo * TILE_SIZE;
+        const maxX = hi * TILE_SIZE;
+        const py = (row - ri(5, 7)) * TILE_SIZE;
+        return makeEnemy('crow', Math.round(minX + rng() * (maxX - minX)), py, minX, maxX, py);
+      };
+      const nWaves = stage <= 1 ? 1 : stage <= 4 ? 2 : 3;
+      const waves = [];
+      for (let w = 0; w < nWaves; w++) {
+        const wave = [];
+        const n = Math.min(2 + w + Math.floor(diff / 3), 5);
+        for (let i = 0; i < n; i++) wave.push(ground(stage <= 1 ? 'beetle' : groundType()));
+        if (crowOk && (w > 0 || V.crowsEarly) && chance(0.5 * crowMul)) wave.push(flyer());
+        waves.push(wave);
+      }
+      seedLine(lo, hi, row - 1, 3);
+      ambushes.push({
+        x0: a,
+        x1: z,
+        row,
+        triggerX: (a + 3) * TILE_SIZE,
+        triggerEnd: (z - 3) * TILE_SIZE,
+        camX: (a + AW / 2) * TILE_SIZE - 240,
+        waves,
+        state: 'armed',
+      });
+      for (let i = 0; i < 2; i++) b.ground(x++, gy);
     }
 
     function segCoop() {
@@ -575,6 +704,7 @@
       for (let i = 0; i < 4; i++) b.ground(x++, ag);
       const gate = x;
       b.ground(x++, ag);
+      for (let y = ag - 6; y < ag; y++) b.reserve(gate, y);
       const a = x;
       for (let i = 0; i < BOSS_ARENA_COLS - 2; i++) b.ground(x++, ag, 'S');
       const ped = a + 25;
@@ -621,14 +751,26 @@
       bounce: 0.9,
       arena: 0.8 + 0.15 * diff,
     };
+    for (const k in weights) weights[k] *= segMul(k);
     const fns = { flat: segFlat, step: segStep, pit: segPit, bridge: segBridge, crate: segCrate, bunker: segBunker, bounce: segBounce, arena: segArena };
     let last = 'flat';
     let midCoop = false;
+    const minAmbush = V.minAmbush || 1;
+    const maxAmbush = minAmbush + (stage >= 3 ? 1 : 0);
     while (x < targetLen - 12) {
       if (!midCoop && x >= targetLen * 0.45) {
         segCoop();
         midCoop = true;
         last = 'coop';
+        continue;
+      }
+      // Ambushes are spread out: the k-th one is due at fraction (k+0.6)/(n+0.6).
+      const due = x >= 24 && x < targetLen - 40 && last !== 'ambush' &&
+        x >= targetLen * ((ambushes.length + 0.6) / (minAmbush + 0.6));
+      if (ambushes.length < maxAmbush && (due && ambushes.length < minAmbush ||
+          (ambushes.length >= minAmbush && last !== 'ambush' && x < targetLen - 40 && chance(0.04)))) {
+        segAmbush();
+        last = 'ambush';
         continue;
       }
       let total = 0;
@@ -656,7 +798,8 @@
 
     // ---------------- top-ups ----------------
     // Mystery boxes: at least 4, on flat stretches 4 rows above ground.
-    if (b.boxCount < 4) {
+    const minBoxes = V.minBoxes || 4;
+    if (b.boxCount < minBoxes) {
       const cands = [];
       for (let c = 14; c < width - 12; c++) {
         const w = walk[c];
@@ -665,7 +808,7 @@
         for (let k = 1; k <= 3; k++) if (b.get(c, w - k) !== '.') ok = false;
         if (ok) cands.push(c);
       }
-      const need = 4 - b.boxCount;
+      const need = minBoxes - b.boxCount;
       for (let i = 0; i < need && cands.length; i++) {
         const idx = Math.floor(((i + 0.5) / need) * cands.length);
         const c = cands[Math.min(idx, cands.length - 1)];
@@ -674,7 +817,7 @@
     }
 
     // Seeds: at least 40 + 5*stage.
-    const target = 40 + 5 * stage;
+    const target = Math.round((40 + 5 * stage) * (V.seedMul || 1));
     for (const rowOff of [2, 1, 3]) {
       if (b.seeds.length >= target) break;
       const cands = [];
@@ -692,12 +835,32 @@
       }
     }
 
+    // Chick cages: at least 2 (more on rescue missions), spread along the route.
+    const minCages = V.minCages || 2;
+    if (b.cages.length < minCages) {
+      const cands = [];
+      const arenaStart = end.boss ? end.boss.gateTx : width;
+      for (let c = 16; c < Math.min(width - 12, arenaStart - 2); c++) {
+        const w = walk[c];
+        if (w !== null && b.free(c, w - 1) && b.free(c, w - 2)) cands.push(c);
+      }
+      let need = minCages - b.cages.length;
+      for (let i = 0; i < need && cands.length; i++) {
+        const c = cands[Math.min(cands.length - 1, Math.floor(((i + 0.5) / need) * cands.length))];
+        b.addCage(c, walk[c] - 1);
+      }
+    }
+
     // Spawn: col 3, standing area above the start ground.
     const startRow = walk[3];
     return finalize(b, width, {
       seed,
       stage,
-      theme: THEMES[(stage - 1) % THEMES.length],
+      theme,
+      variant: V.id,
+      variantName: V.name,
+      variantTagline: V.tagline,
+      ambushes,
       spawn: { x: 3 * TILE_SIZE, y: (startRow - 2) * TILE_SIZE },
       goal: end.goal,
       boss: end.boss || null,
@@ -735,6 +898,9 @@
     stageSeed,
     mulberry32,
     BOSS_EVERY,
+    VARIANTS,
+    getVariant,
+    pickMission,
     isBossStage,
     bossHp,
   };

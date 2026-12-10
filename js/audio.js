@@ -74,6 +74,26 @@
       src.stop(now + duration + 0.02);
     }
 
+    // Ambush siren: two rising wails.
+    alarm() {
+      for (let i = 0; i < 2; i++) {
+        this.playTone(420, 880, 0.28, 'sawtooth', 0.07, i * 0.32);
+        this.playTone(425, 890, 0.28, 'square', 0.035, i * 0.32);
+      }
+    }
+
+    // Freed chick: a happy little peep-peep.
+    chirp() {
+      this.playNoise(0.12, 0.12, 900, 0); // cage bursting
+      this.playTone(1500, 2300, 0.07, 'sine', 0.1, 0.06);
+      this.playTone(1700, 2600, 0.08, 'sine', 0.1, 0.17);
+      this.playTone(1900, 2900, 0.1, 'triangle', 0.08, 0.3);
+    }
+
+    land() {
+      this.playNoise(0.08, 0.1, 400);
+    }
+
     jump() {
       this.playTone(260, 560, 0.11, 'square', 0.09);
     }

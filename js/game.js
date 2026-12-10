@@ -2,7 +2,7 @@
   'use strict';
 
   // =========================================================
-  // Cluck & Dash v2 — pure game engine (Node-safe, no DOM).
+  // Mother Clucker — pure game engine (Node-safe, no DOM).
   // Browser UI / input / loop lives in main.js, drawing in render.js.
   // =========================================================
 
@@ -143,6 +143,8 @@
       this.seedsCollected = 0;
       this.totalSeedsEarned = 0;
       this.enemiesDefeated = 0;
+      this.chicksRescued = 0;
+      this.level = null;
       this.skills = { glide: false, peck: false, dash: false, doublejump: false, kick: false, pound: false };
       this.player = this.createPlayer();
       this.loadStage();
@@ -198,7 +200,13 @@
 
     buildLevel(stage, levelSeed) {
       if (this.levelFactory) return this.levelFactory(stage, levelSeed);
-      return GL().createLevel({ seed: levelSeed, stage });
+      const prev = this.level && this.level.stage === stage - 1 ? this.level : null;
+      return GL().createLevel({
+        seed: levelSeed,
+        stage,
+        prevVariant: prev ? prev.variant : null,
+        prevTheme: prev ? prev.theme : null,
+      });
     }
 
     loadStage() {
@@ -211,6 +219,8 @@
       level.enemies = level.enemies || [];
       level.windZones = level.windZones || [];
       level.coops = level.coops || [];
+      level.cages = level.cages || [];
+      level.ambushes = level.ambushes || [];
       level.stage = level.stage || this.stage;
       level.width = level.width || level.tiles[0].length;
       level.height = level.height || level.tiles.length;
@@ -236,6 +246,16 @@
       this.bestSaved = false;
       this.cameraLock = null;
       this.boss = level.boss ? this.initBoss(level.boss) : null;
+      this.chicks = [];
+      this.banner = null;
+      this.lastRank = null;
+      this.stageHits = 0;
+      this.stageKills = 0;
+      this.stageChicks = 0;
+      this.stageEnemyTotal = level.enemies.length + (this.boss ? 1 : 0) +
+        level.ambushes.reduce((n, a) => n + a.waves.reduce((m, w) => m + w.length, 0), 0);
+      // Par time: a brisk run plus time for each ambush and the boss.
+      this.stagePar = Math.round((level.width * TILE_SIZE) / PHYSICS.moveSpeed * 1.6 + 14 * level.ambushes.length + (this.boss ? 45 : 0));
 
       const p = this.player;
       p.x = level.spawn.x;
@@ -699,6 +719,7 @@
       }
 
       p.invulnTimer = 1.15;
+      this.stageHits++;
       this.triggerShake(3.5, 0.2);
       this.spawnBurst(p.x + p.w / 2, p.y + p.h / 2, '#fff9ec', 10, 95);
 
@@ -754,6 +775,7 @@
       e.hp = 0;
       e.aimTimer = 0;
       this.enemiesDefeated++;
+      this.stageKills++;
       const info = this.enemyTypes[e.type] || DEFAULT_ENEMY_TYPES.beetle;
       this.score += info.score;
       this.hitStop = Math.max(this.hitStop, 0.08);
@@ -808,7 +830,9 @@
       this.updateShots(step);
       this.updateCollectibles(step);
       this.updatePickups(step);
+      this.updateAmbushes(step);
       this.updateEnemies(step);
+      this.updateChicks(step);
       if (this.state === 'playing') this.updateBoss(step);
       if (this.state === 'playing') this.updateEnemyShots(step);
       this.updateParticles(step);
@@ -1003,6 +1027,11 @@
         const s = this.enemyShots[i];
         if (Math.abs(s.x - cx) < PHYSICS.poundRadius && Math.abs(s.y - by) < 20) this.enemyShots.splice(i, 1);
       }
+      for (const c of this.level.cages) {
+        if (!c.broken && Math.abs(c.x + c.w / 2 - cx) <= PHYSICS.poundRadius + c.w / 2 && Math.abs(c.y + c.h - by) <= 20) {
+          this.damageCage(c, 2);
+        }
+      }
       const b = this.boss;
       if (b && this.bossVulnerable()) {
         const bcx = b.x + b.w / 2;
@@ -1178,6 +1207,13 @@
         }
       }
 
+      this.level.cages.forEach((c, i) => {
+        const key = `c:${i}`;
+        if (c.broken || hitSet.has(key) || !rectsOverlap(box, c)) return;
+        hitSet.add(key);
+        this.damageCage(c, kind === 'kick' ? 2 : 1);
+      });
+
       const b = this.boss;
       if (b && !hitSet.has('boss') && this.bossVulnerable() && rectsOverlap(box, b)) {
         hitSet.add('boss');
@@ -1219,6 +1255,14 @@
               this.spawnSpark(s.x + s.w / 2, s.y + s.h / 2, '#ffd166');
               this.damageEnemy(e, 1, s.vx >= 0 ? 1 : -1);
             }
+            break;
+          }
+        }
+        if (!dead) {
+          for (const c of this.level.cages) {
+            if (c.broken || !rectsOverlap(s, c)) continue;
+            dead = true;
+            this.damageCage(c, 1);
             break;
           }
         }
@@ -1431,6 +1475,21 @@
       for (const e of this.level.enemies) {
         if (!e.alive) continue;
         if (!e._norm) this.normalizeEnemy(e);
+        if (e.dropping) {
+          // Ambush reinforcements parachute in; they can be shot on the way down.
+          e.vy = Math.min((e.vy || 0) + 500 * dt, 140);
+          e.y += e.vy * dt;
+          if (e.y >= e.baseY) {
+            e.y = e.baseY;
+            e.vy = 0;
+            e.dropping = false;
+            if (e.type !== 'crow') {
+              this.spawnDust(e.x + e.w / 2, e.y + e.h, 3);
+              this.sfx.land();
+            }
+          }
+          continue;
+        }
         if (e.hurtTimer > 0) e.hurtTimer = Math.max(0, e.hurtTimer - dt);
         if (e.muzzle > 0) e.muzzle = Math.max(0, e.muzzle - dt);
         if (e.fireCooldown > 0) e.fireCooldown = Math.max(0, e.fireCooldown - dt);
@@ -1858,6 +1917,7 @@
       const bonus = 5000 * b.number;
       this.score += bonus;
       this.enemiesDefeated++;
+      this.stageKills++;
       this.spawnPopup(cx, b.y - 12, `BOSS DESTROYED! +${bonus}`, '#ffd166');
       for (let i = 0; i < 12; i++) {
         this.spawnDynamicSeed(cx - 6, b.y, (this.rng() - 0.5) * 220, -160 - this.rng() * 140, i * 0.5);
@@ -1865,6 +1925,173 @@
       this.setGate('.');
       this.cameraLock = null;
       this.onUIUpdate();
+    }
+
+    // ------------------------------------------------------------------ banners
+    showBanner(text, sub = '', color = '#ffd166', dur = 2) {
+      this.banner = { text, sub, color, t0: this.time, dur };
+    }
+
+    // ------------------------------------------------------------------ ambushes
+    updateAmbushes(dt) {
+      const p = this.player;
+      const pcx = p.x + p.w / 2;
+      for (const A of this.level.ambushes) {
+        if (A.state === 'armed') {
+          if (pcx > A.triggerX && pcx < A.triggerEnd) this.startAmbush(A);
+          continue;
+        }
+        if (A.state !== 'active') continue;
+        A.timer -= dt;
+        if (A.timer > 0 || A.spawned.some((e) => e.alive)) continue;
+        if (A.wave < A.waves.length) this.spawnAmbushWave(A);
+        else this.clearAmbush(A);
+      }
+    }
+
+    setAmbushWalls(A, ch) {
+      for (const wc of [A.x0, A.x1]) {
+        for (let y = A.row - 6; y < A.row; y++) this.setTile(wc, y, ch);
+      }
+    }
+
+    startAmbush(A) {
+      A.state = 'active';
+      A.wave = 0;
+      A.timer = 0.9;
+      A.spawned = [];
+      this.setAmbushWalls(A, 'S');
+      const maxCamX = Math.max(0, this.level.width * TILE_SIZE - VIEW_W);
+      this.cameraLock = Math.max(0, Math.min(maxCamX, A.camX));
+      this.triggerShake(4, 0.3);
+      this.sfx.alarm();
+      this.showBanner('AMBUSH!', `SURVIVE ${A.waves.length} WAVE${A.waves.length > 1 ? 'S' : ''}`, '#ff4d4d', 1.8);
+      for (const wc of [A.x0, A.x1]) this.spawnDust(wc * TILE_SIZE + 8, A.row * TILE_SIZE, 4);
+    }
+
+    spawnAmbushWave(A) {
+      const wave = A.waves[A.wave++];
+      A.spawned = wave.map((tpl, i) => {
+        const e = this.normalizeEnemy(Object.assign({}, tpl, { _norm: false }));
+        e.dropping = true;
+        e.vy = 0;
+        e.y = e.baseY - 170 - i * 34; // staggered landings
+        e.fireCooldown = Math.max(e.fireCooldown, 1.2);
+        this.level.enemies.push(e);
+        return e;
+      });
+      A.timer = 1.2;
+      if (A.waves.length > 1) {
+        this.spawnPopup(((A.x0 + A.x1 + 1) * TILE_SIZE) / 2, A.row * TILE_SIZE - 110, `WAVE ${A.wave}/${A.waves.length}`, '#ff8c42');
+      }
+    }
+
+    clearAmbush(A) {
+      A.state = 'cleared';
+      this.setAmbushWalls(A, '.');
+      this.cameraLock = null;
+      this.score += 500;
+      this.sfx.powerup();
+      this.showBanner('AREA CLEAR!', '+500', '#7fe08a', 1.4);
+      // Reward drops into the middle of the arena.
+      let type = this.rollPickupType();
+      if (type === 'seeds') type = 'armor';
+      const cx = ((A.x0 + A.x1 + 1) * TILE_SIZE) / 2;
+      this.level.pickups.push({ type, x: cx - 6, y: A.row * TILE_SIZE - 120, w: 12, h: 12, vx: 0, vy: 0, collected: false, age: 0 });
+    }
+
+    // ------------------------------------------------------------------ chick cages
+    damageCage(c, dmg) {
+      if (c.broken) return false;
+      c.hp -= dmg;
+      c.hurtTimer = 0.15;
+      this.spawnDebris(c.x + c.w / 2, c.y + c.h / 2, ['#a8743a', '#6b4423', '#d9a066'], 3);
+      if (c.hp <= 0) this.breakCage(c);
+      else this.sfx.peck();
+      return true;
+    }
+
+    breakCage(c) {
+      c.broken = true;
+      this.stageChicks++;
+      this.chicksRescued++;
+      this.score += 500;
+      const cx = c.x + c.w / 2;
+      this.spawnDebris(cx, c.y + c.h / 2, ['#a8743a', '#6b4423', '#d9a066', '#c4d0de'], 9);
+      this.spawnBurst(cx, c.y + 4, '#fff3b0', 10, 90);
+      this.sfx.chirp();
+      this.spawnPopup(cx, c.y - 10, 'CHICK RESCUED! +500', '#fff3b0');
+      const dir = this.player.x + this.player.w / 2 < cx ? -1 : 1;
+      this.chicks.push({ x: cx - 4, y: c.y + c.h - 8, w: 8, h: 8, vx: 0, vy: -170, dir: -dir, state: 'hop', t: 0 });
+      this.onUIUpdate();
+    }
+
+    chickGift(ch) {
+      const r = this.rng();
+      const x = ch.x + 4;
+      const y = ch.y - 4;
+      if (r < 0.35) {
+        for (let i = 0; i < 4; i++) this.spawnDynamicSeed(x - 4, y, (i - 1.5) * 30, -140 - (i % 2) * 30, i);
+        return;
+      }
+      let type = r < 0.55 ? 'heart' : r < 0.75 ? 'armor' : this.rollPickupType();
+      if (type === 'seeds') type = 'magnet';
+      this.level.pickups.push({ type, x: x - 6, y: y - 8, w: 12, h: 12, vx: ch.dir * 30, vy: -150, collected: false, age: 0 });
+    }
+
+    // Freed chicks hop out, salute the hero, leave a gift and flutter away.
+    updateChicks(dt) {
+      for (let i = this.chicks.length - 1; i >= 0; i--) {
+        const ch = this.chicks[i];
+        ch.t += dt;
+        if (ch.state === 'hop') {
+          ch.vy += PHYSICS.gravity * 0.8 * dt;
+          ch.y += ch.vy * dt;
+          if (ch.vy > 0 && ch.t > 0.3) {
+            ch.state = 'salute';
+            ch.t = 0;
+            ch.vy = 0;
+            this.spawnPopup(ch.x + 4, ch.y - 8, 'THANK YOU!', '#ffd166');
+          }
+        } else if (ch.state === 'salute') {
+          if (ch.t > 0.9) {
+            ch.state = 'fly';
+            ch.t = 0;
+            this.chickGift(ch);
+          }
+        } else {
+          ch.vx = ch.dir * 60;
+          ch.vy = -70 - Math.sin(ch.t * 14) * 30;
+          ch.x += ch.vx * dt;
+          ch.y += ch.vy * dt;
+          if (ch.t > 4) this.chicks.splice(i, 1);
+        }
+      }
+    }
+
+    // ------------------------------------------------------------------ mission rank
+    computeRank() {
+      const cages = this.level.cages.length;
+      const chickFrac = cages ? this.stageChicks / cages : 1;
+      const total = this.stageEnemyTotal;
+      const killFrac = total ? Math.min(1, this.stageKills / total) : 1;
+      const hitFrac = Math.max(0, 1 - this.stageHits / 3);
+      const par = this.stagePar;
+      const t = this.time;
+      const timeFrac = t <= par ? 1 : Math.max(0, 1 - (t - par) / (par * 1.2));
+      const points = Math.round(30 * chickFrac + 25 * killFrac + 25 * hitFrac + 20 * timeFrac);
+      const grade = points >= 90 ? 'S' : points >= 75 ? 'A' : points >= 55 ? 'B' : 'C';
+      const bonus = { S: 3000, A: 1500, B: 600, C: 0 }[grade];
+      return {
+        grade,
+        points,
+        bonus,
+        chicks: [this.stageChicks, cages],
+        kills: [this.stageKills, total],
+        hits: this.stageHits,
+        time: Math.round(t),
+        par,
+      };
     }
 
     checkCoopProximity() {
@@ -1877,6 +2104,8 @@
       if (!rectsOverlap(this.player, this.level.goal)) return;
       this.state = 'won';
       this.score += 1000 * this.stage;
+      this.lastRank = this.computeRank();
+      this.score += this.lastRank.bonus;
       this.saveBest();
       this.sfx.victory();
       this.spawnBurst(this.level.goal.x + 8, this.level.goal.y + 8, '#ffd166', 24, 140);

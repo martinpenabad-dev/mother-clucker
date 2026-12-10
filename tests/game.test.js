@@ -705,3 +705,131 @@ test('touching the tank hurts the chicken', () => {
   game.update(1 / 60, emptyInput());
   assert.equal(p.hp, hp - 1);
 });
+
+// ---------------------------------------------------------------------------
+// Ambushes, chick cages and mission ranks
+// ---------------------------------------------------------------------------
+function ambushGame() {
+  // Flat 60-wide arena with an ambush between columns 20 and 37.
+  const factory = () => {
+    const L = GameLevel.createEmptyLevel(60);
+    const mk = (x) => ({ type: 'beetle', x, y: 14 * 16 - 14, w: 14, h: 14, minX: 22 * 16, maxX: 35 * 16, baseY: 14 * 16 - 14, vx: 0, speed: 0, dir: -1, hp: 1 });
+    L.ambushes = [{
+      x0: 20, x1: 37, row: 14, triggerX: 23 * 16, triggerEnd: 34 * 16, camX: 29 * 16 - 240,
+      waves: [[mk(26 * 16), mk(30 * 16)], [mk(28 * 16)]], state: 'armed',
+    }];
+    return L;
+  };
+  const game = makeGame({ levelFactory: factory });
+  game.player.invulnTimer = 999;
+  return game;
+}
+
+function killAll(game) {
+  for (const e of game.level.enemies) if (e.alive) game.defeatEnemy(e);
+}
+
+test('walking into an ambush seals it, drops waves in, and reopens when cleared', () => {
+  const game = ambushGame();
+  const A = game.level.ambushes[0];
+  game.player.x = 25 * 16;
+  stepFrames(game, 2);
+  assert.equal(A.state, 'active');
+  assert.equal(game.getTile(20, 13), 'S', 'left shutter down');
+  assert.equal(game.getTile(37, 13), 'S', 'right shutter down');
+  assert.ok(game.cameraLock !== null);
+  assert.equal(game.banner.text, 'AMBUSH!');
+
+  stepFrames(game, 70); // wave 1 parachutes in
+  const wave1 = game.level.enemies.filter((e) => e.alive);
+  assert.equal(wave1.length, 2);
+  assert.ok(wave1.every((e) => e.dropping || e.y === e.baseY));
+  stepFrames(game, 200);
+  assert.ok(wave1.every((e) => !e.dropping && e.y === e.baseY), 'landed');
+
+  killAll(game);
+  stepFrames(game, 90);
+  assert.equal(game.level.enemies.filter((e) => e.alive).length, 1, 'wave 2 arrives');
+  assert.equal(A.state, 'active');
+  killAll(game);
+  stepFrames(game, 90);
+  assert.equal(A.state, 'cleared');
+  assert.equal(game.getTile(20, 13), '.');
+  assert.equal(game.getTile(37, 13), '.');
+  assert.equal(game.cameraLock, null);
+  assert.ok(game.level.pickups.length >= 1, 'reward dropped');
+  assert.equal(game.stageEnemyTotal, 3);
+});
+
+test('cages break from eggs, pecks and kicks; the chick leaves a gift', () => {
+  const game = makeGame();
+  game.level.cages.push({ x: 10 * 16 + 1, y: 13 * 16 + 2, w: 14, h: 14, hp: 2, broken: false });
+  const c = game.level.cages[0];
+  game.damageCage(c, 1);
+  assert.equal(c.broken, false);
+  game.damageCage(c, 1);
+  assert.equal(c.broken, true);
+  assert.equal(game.stageChicks, 1);
+  assert.equal(game.chicksRescued, 1);
+  assert.equal(game.chicks.length, 1);
+  const before = game.level.pickups.length + game.level.seeds.length;
+  stepFrames(game, 120);
+  assert.ok(game.level.pickups.length + game.level.seeds.length > before || game.player.armor > 0, 'gift dropped');
+  stepFrames(game, 300);
+  assert.equal(game.chicks.length, 0, 'chick flew away');
+
+  // An egg shot reaches a cage.
+  game.level.cages.push({ x: game.player.x + 40, y: game.player.y - 1, w: 14, h: 14, hp: 1, broken: false });
+  game.player.dir = 1;
+  game.shoot();
+  stepFrames(game, 30);
+  assert.equal(game.level.cages[1].broken, true);
+});
+
+test('mission rank rewards rescues, kills, no damage and speed', () => {
+  const game = makeGame();
+  game.level.cages.push({ x: 0, y: 0, w: 14, h: 14, hp: 2, broken: false });
+  game.stageEnemyTotal = 4;
+  game.stagePar = 60;
+
+  game.time = 30;
+  game.stageChicks = 1;
+  game.stageKills = 4;
+  game.stageHits = 0;
+  let r = game.computeRank();
+  assert.equal(r.grade, 'S');
+  assert.equal(r.points, 100);
+
+  game.stageChicks = 0;
+  game.stageHits = 3;
+  game.time = 200;
+  r = game.computeRank();
+  assert.equal(r.grade, 'C');
+  assert.equal(r.bonus, 0);
+
+  // Winning attaches the rank and pays the bonus.
+  game.stageChicks = 1;
+  game.stageHits = 0;
+  game.time = 10;
+  const score = game.score;
+  game.player.x = game.level.goal.x;
+  game.player.y = game.level.goal.y;
+  game.checkGoal();
+  assert.equal(game.state, 'won');
+  assert.equal(game.lastRank.grade, 'S');
+  assert.equal(game.score, score + 1000 + 3000);
+});
+
+test('consecutive missions get different variants and themes', () => {
+  const game = new ChickenGame({ seed: 99 });
+  game.state = 'playing';
+  let prev = game.level;
+  assert.equal(prev.variant, 'frontline');
+  for (let i = 0; i < 6; i++) {
+    game.state = 'won';
+    game.nextStage();
+    assert.notEqual(game.level.variant, prev.variant);
+    assert.notEqual(game.level.theme, prev.theme);
+    prev = game.level;
+  }
+});

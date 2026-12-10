@@ -2,7 +2,7 @@
   'use strict';
 
   // =========================================================
-  // Cluck & Dash v2 — browser bootstrap: DOM HUD, shop, screens,
+  // Mother Clucker — browser bootstrap: DOM HUD, shop, screens,
   // keyboard input and the main loop. Drawing is done by GameRenderer.
   // =========================================================
 
@@ -96,6 +96,9 @@
     const hud = $('hud');
     const heartsEl = $('hearts');
     const seedCountEl = $('seed-count');
+    const chickCountEl = $('chick-count');
+    const missionVariantEl = $('mission-variant');
+    const endRank = $('end-rank');
     const powerupsEl = $('powerups');
     const skillBar = $('skill-bar');
     const missionStageEl = $('mission-stage');
@@ -167,6 +170,9 @@
       seedCountEl.textContent = game.seedsCollected;
       shopSeedCount.textContent = game.seedsCollected;
       missionStageEl.textContent = `MISSION ${game.stage}`;
+      const lv = game.level || {};
+      if (missionVariantEl) missionVariantEl.textContent = lv.variantName || '';
+      if (chickCountEl) chickCountEl.textContent = `${game.stageChicks || 0}/${(lv.cages || []).length}`;
       const best = game.getBest();
       bestEl.textContent = best.score ? `${best.score}` : '-';
       for (const id of Object.keys(badges)) badges[id].classList.toggle('locked', !game.skills[id]);
@@ -291,12 +297,14 @@
         endMessage.textContent = 'Your chicken ran out of hearts. Insert coin and start a new run!';
         btnRestart.textContent = 'NEW RUN';
       }
+      renderRank(outcome === 'won' ? game.lastRank : null);
       endStats.innerHTML = '';
       const stats = [
         ['Mission', game.stage],
         ['Score', game.score],
         ['Seeds', game.seedsCollected],
         ['Defeated', game.enemiesDefeated],
+        ['Chicks saved', game.chicksRescued || 0],
       ];
       for (const [k, v] of stats) {
         const d = el('div');
@@ -306,6 +314,31 @@
       }
       endBest.textContent = `BEST: ${bestText(best)}`;
       updateHUD();
+    }
+
+    function renderRank(rank) {
+      if (!endRank) return;
+      endRank.innerHTML = '';
+      endRank.classList.toggle('hidden', !rank);
+      if (!rank) return;
+      const letter = el('div', `rank-letter rank-${rank.grade}`, rank.grade);
+      const rows = el('div', 'rank-rows');
+      const fmt = (t) => `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
+      const lines = [
+        ['Chicks', `${rank.chicks[0]}/${rank.chicks[1]}`, rank.chicks[0] === rank.chicks[1]],
+        ['Enemies', `${rank.kills[0]}/${rank.kills[1]}`, rank.kills[0] >= rank.kills[1]],
+        ['Hits taken', String(rank.hits), rank.hits === 0],
+        ['Time', `${fmt(rank.time)} (par ${fmt(rank.par)})`, rank.time <= rank.par],
+      ];
+      for (const [k, v, perfect] of lines) {
+        const row = el('div', 'rank-row' + (perfect ? ' perfect' : ''));
+        row.appendChild(el('span', null, k));
+        row.appendChild(el('strong', null, v + (perfect ? ' ★' : '')));
+        rows.appendChild(row);
+      }
+      rows.appendChild(el('div', 'rank-bonus', rank.bonus ? `RANK BONUS +${rank.bonus}` : 'NO RANK BONUS'));
+      endRank.appendChild(letter);
+      endRank.appendChild(rows);
     }
 
     function continueAfterEnd() {
@@ -420,7 +453,9 @@
       if (music) music.unlock();
     };
     window.addEventListener('pointerdown', unlockAudio);
+    window.addEventListener('touchend', unlockAudio);
     window.addEventListener('keydown', unlockAudio);
+    const touch = global.GameTouch ? global.GameTouch.init() : null;
 
     game = new ChickenGame({ sfx, onUIUpdate: updateHUD, onEnd: showEndScreen, storage });
     game.state = 'title';
@@ -487,6 +522,10 @@
     clickBtn(btnPauseRestart, restartRun);
     clickBtn(btnPauseQuit, quitToTitle);
 
+    contextPrompt.addEventListener('click', () => {
+      if (game.state === 'playing' && game.nearCoop) toggleShop();
+    });
+
     btnStart.addEventListener('click', () => {
       btnStart.blur();
       startGame();
@@ -546,6 +585,7 @@
       if (music) music.update(game);
       updateDynamicHUD();
       contextPrompt.classList.toggle('hidden', !(game.state === 'playing' && game.nearCoop));
+      if (touch) touch.sync(game);
       requestAnimationFrame(frame);
     }
     requestAnimationFrame(frame);

@@ -2,7 +2,7 @@
   'use strict';
 
   // ===========================================================================
-  // CLUCK & DASH — METAL SLUG STYLE RENDERER
+  // MOTHER CLUCKER — ARCADE RUN-AND-GUN RENDERER
   // GameRenderer.create(canvas) -> { render(game), icons }
   // Reads only the public contract fields of `game`; robust to missing data.
   // ===========================================================================
@@ -489,6 +489,7 @@
       let [dx, dy] = enemyDrawPos(e, spr);
       if (e.type === 'armored' && state === 'windup') dx += Math.round(Math.sin(T * 70) * 1.5);
       if (e.type === 'crow') dy += Math.round(Math.sin(T * 5 + num(e.phase, 0)) * 1);
+      if (e.dropping && e.type !== 'crow') drawParachute(dx + Math.round(spr.width / 2), dy);
 
       if (e.type === 'armored' && state === 'charge') {
         const back = num(e.dir, 1) >= 0 ? dx - 2 : dx + spr.width + 2;
@@ -846,6 +847,111 @@
     }
 
     // -------------------------------------------------------------------------
+    // AMBUSH TROOPS, CHICK CAGES, FREED CHICKS
+    // -------------------------------------------------------------------------
+    function drawParachute(cx, top) {
+      const sway = Math.round(Math.sin(T * 6 + cx) * 1);
+      const cy = top - 20;
+      ctx.fillStyle = INK;
+      ctx.fillRect(cx - 11 + sway, cy - 1, 23, 7);
+      ctx.fillRect(cx - 9 + sway, cy - 3, 19, 2);
+      const stripes = ['#c94a3a', '#e8dcb0'];
+      for (let i = 0; i < 5; i++) {
+        ctx.fillStyle = stripes[i % 2];
+        ctx.fillRect(cx - 10 + sway + i * 4, cy, 4, 5);
+        ctx.fillRect(cx - 8 + sway + i * 3.6, cy - 2, 4, 2);
+      }
+      ctx.fillStyle = 'rgba(232, 220, 176, 0.8)';
+      for (let k = 0; k < 9; k++) {
+        const t = k / 8;
+        ctx.fillRect(Math.round(cx - 9 + sway + t * 4), Math.round(cy + 6 + t * 13), 1, 1);
+        ctx.fillRect(Math.round(cx + 9 + sway - t * 4), Math.round(cy + 6 + t * 13), 1, 1);
+      }
+    }
+
+    // Tiny 8x8 chick, drawn directly. pose: 'sit' | 'salute' | 'fly' | 'peep'
+    function drawChick(x, y, dir, pose) {
+      x = Math.round(x);
+      y = Math.round(y);
+      const R = dir >= 0;
+      const fx = (dx) => (R ? x + dx : x + 7 - dx);
+      const px = (col, dx, dy, w = 1, h = 1) => {
+        ctx.fillStyle = col;
+        ctx.fillRect(R ? x + dx : x + 8 - dx - w, y + dy, w, h);
+      };
+      px(INK, 1, 1, 6, 7);
+      px(INK, 0, 2, 8, 5);
+      px('#ffe14d', 1, 2, 6, 5);
+      px('#ffe14d', 2, 1, 4, 1);
+      px('#fff3b0', 2, 2, 2, 1);
+      px('#f4a300', 1, 6, 6, 1);
+      px(INK, 5, 3, 1, 1); // eye
+      px('#f77f00', 7, 4, 2, 1); // beak
+      if (pose === 'peep' && Math.floor(T * 6) % 2 === 0) px('#f77f00', 7, 5, 1, 1);
+      // feet
+      px('#f77f00', 2, 8, 1, 1);
+      px('#f77f00', 5, 8, 1, 1);
+      // wing
+      if (pose === 'fly') {
+        const up = Math.floor(T * 18) % 2 === 0;
+        px(INK, 1, up ? 0 : 4, 4, 2);
+        px('#ffd166', 2, up ? 0 : 4, 2, 1);
+      } else if (pose === 'salute') {
+        px(INK, 5, -2, 2, 4); // wing raised to the brow
+        px('#ffd166', 5, -1, 1, 2);
+      } else {
+        px('#f4c430', 2, 4, 3, 1);
+      }
+      void fx;
+    }
+
+    function drawCage(c) {
+      const x = Math.round(c.x);
+      const y = Math.round(c.y);
+      const shake = num(c.hurtTimer, 0) > 0 ? Math.round(Math.sin(T * 80) * 1) : 0;
+      // chick inside, hopping nervously
+      const hop = Math.floor(T * 2.5 + x) % 3 === 0 ? -1 : 0;
+      drawChick(x + 3, y + 4 + hop, Math.floor(T * 0.7 + x) % 2 ? 1 : -1, 'peep');
+      const X = x + shake;
+      ctx.fillStyle = INK;
+      ctx.fillRect(X - 1, y - 1, 16, 3);
+      ctx.fillRect(X - 1, y + 12, 16, 3);
+      ctx.fillStyle = '#a8743a';
+      ctx.fillRect(X, y, 14, 1);
+      ctx.fillRect(X, y + 13, 14, 1);
+      ctx.fillStyle = '#d9a066';
+      ctx.fillRect(X, y - 1 + 1, 14, 0.5);
+      for (let i = 0; i < 5; i++) {
+        const bx = X + i * 3 + (i === 4 ? 1 : 0);
+        ctx.fillStyle = INK;
+        ctx.fillRect(bx, y + 1, 2, 12);
+        ctx.fillStyle = i % 2 ? '#8a5a2b' : '#a8743a';
+        ctx.fillRect(bx, y + 1, 1, 12);
+      }
+      // padlock
+      ctx.fillStyle = INK;
+      ctx.fillRect(X + 5, y + 6, 5, 5);
+      ctx.fillStyle = '#ffd166';
+      ctx.fillRect(X + 6, y + 7, 3, 3);
+      ctx.fillStyle = '#c4d0de';
+      ctx.fillRect(X + 6, y + 4, 3, 2);
+      // "HELP!" bubble every few seconds when the player is close
+      const p = game.player;
+      if (p && Math.abs(p.x - c.x) < 200 && Math.floor(T * 0.8 + c.x * 0.01) % 3 === 0) {
+        drawOutlinedText('HELP!', x + 7, y - 6 + Math.round(Math.sin(T * 8) * 1), '#ffffff', 7);
+      }
+      addLight(x + 7, y + 7, 20, [255, 230, 120], 0.35);
+    }
+
+    function drawFreedChick(ch) {
+      const pose = ch.state === 'salute' ? 'salute' : ch.state === 'fly' ? 'fly' : 'sit';
+      drawChick(ch.x, ch.y, num(ch.dir, 1), pose);
+      if (ch.state === 'salute') {
+        disc(ctx, 'rgba(255, 243, 176, 0.35)', ch.x + 4, ch.y + 4, 7 + Math.sin(T * 10));
+      }
+    }
+
+    // -------------------------------------------------------------------------
     // PLAYER
     // -------------------------------------------------------------------------
     function pickChickenKey(p) {
@@ -1162,10 +1268,24 @@
       let alpha = 1;
       let slide = 0;
       const bossBusy = game.boss && game.boss.state !== 'dormant' && game.boss.state !== 'dead';
-      if (game.state === 'playing' && T < 2.4 && !bossBusy) {
+      let sub = '';
+      let tagline = '';
+      let palette = null;
+      const bn = game.banner;
+      const bt = bn ? T - num(bn.t0, 0) : 99;
+      if (bn && bt >= 0 && bt < num(bn.dur, 2) && (game.state === 'playing' || game.state === 'paused')) {
+        const dur = num(bn.dur, 2);
+        text = String(bn.text);
+        sub = String(bn.sub || '');
+        palette = bn.color;
+        slide = bt < 0.2 ? (1 - bt / 0.2) * -VIEW_W : 0;
+        alpha = bt > dur - 0.35 ? (dur - bt) / 0.35 : 1;
+      } else if ((game.state === 'playing' || game.state === 'paused') && T < 3 && !bossBusy) {
         text = 'MISSION ' + num(game.stage, 1) + ' START!';
+        sub = level.variantName || '';
+        tagline = level.variantTagline || '';
         slide = T < 0.3 ? (1 - T / 0.3) * VIEW_W : 0;
-        alpha = T > 2 ? (2.4 - T) / 0.4 : 1;
+        alpha = T > 2.6 ? (3 - T) / 0.4 : 1;
       }
       // (The win banner lives in the DOM end screen, so nothing is drawn for 'won'.)
       if (!text) return;
@@ -1186,8 +1306,21 @@
       grad.addColorStop(0.45, '#ffd166');
       grad.addColorStop(0.55, '#f77f00');
       grad.addColorStop(1, '#d92638');
-      ctx.fillStyle = grad;
+      ctx.fillStyle = palette || grad;
       ctx.fillText(text, cx, cy);
+      if (sub) {
+        ctx.font = 'bold 16px Impact, "Arial Black", sans-serif';
+        ctx.lineWidth = 5;
+        ctx.strokeText(sub, cx, cy + 26);
+        ctx.fillStyle = palette ? '#ffffff' : '#ff8c42';
+        ctx.fillText(sub, cx, cy + 26);
+      }
+      if (tagline) {
+        ctx.restore();
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+        drawOutlinedText(tagline, cx, cy + 46, '#fff3b0', 9);
+      }
       ctx.restore();
     }
 
@@ -1313,6 +1446,7 @@
       arr(level.pickups).forEach((pk, i) => {
         if (pk && !pk.collected) drawPickup(pk, i);
       });
+      for (const c of arr(level.cages)) if (!c.broken) drawCage(c);
 
       // Contact shadows
       const enemies = arr(level.enemies);
@@ -1332,6 +1466,7 @@
       for (const e of enemies) if (e.alive) drawEnemy(e);
 
       if (p && playing) drawPlayer(p);
+      for (const ch of arr(game.chicks)) drawFreedChick(ch);
 
       for (const s of arr(game.shots)) drawEggShot(s);
       for (const s of arr(game.enemyShots)) drawEnemyShot(s);

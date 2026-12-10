@@ -1,4 +1,4 @@
-# Cluck & Dash
+# Mother Clucker
 
 A run-and-gun pixel-art platformer in the style of classic arcade shooters. You play a commando chicken fighting through procedurally generated warzones to secure the Golden Egg. Collect seeds, buy new combat skills at the Supply Depot, crack open mystery boxes for power-ups, and see how many missions you can clear in one run.
 
@@ -22,6 +22,9 @@ npx serve .
 
 Then open <http://localhost:8000> (or the URL `npx serve` prints).
 
+### Publishing it on your website
+There's no build step: upload the whole folder (`index.html`, `style.css` and `js/`) to any static host or a folder on your site, e.g. `yoursite.com/mother-clucker/`. GitHub Pages, Netlify and Cloudflare Pages all work. The `tests/` folder and `README.md` are optional. Paths are relative, so it works from a subfolder too.
+
 Sound and music start after your first click or key press (browsers block audio until then). Press **M** to mute sound effects and **N** to mute music.
 
 ## Controls
@@ -43,6 +46,8 @@ Sound and music start after your first click or key press (browsers block audio 
 | Restart run | `R` |
 | Mute sound effects / music | `M` / `N` |
 
+**Phones and tablets:** on-screen controls appear automatically on touch screens. Left thumb: slide on the pad to run, pull down to drop through platforms or ground-pound. Right thumb: JUMP, FIRE (hold for the heavy machine gun), DASH, PECK and KICK. The buttons below the game pause and go fullscreen. Play in landscape. Add `?touch=1` to the URL to force the touch controls on a desktop.
+
 ## How to play
 
 - **Seeds** are the currency. Spend them at the Supply Depot on permanent **skills** (Glide, Peck, Kick, Dash, Double Flap, Ground Pound) or on **supplies** (armor plates, rations, heart containers).
@@ -51,6 +56,10 @@ Sound and music start after your first click or key press (browsers block audio 
 - **Enemies fight back.** Watch for the red `!`, which means an attack is coming. Beetle tanks fire shells, rat soldiers shoot aimed bullets, crows drop bombs, and armored crabs charge. Armored crabs deflect eggs, so use Kick or Ground Pound on them.
 - Every level is **procedurally generated** and can always be finished without any skills. Skills open bonus routes and hidden stashes.
 - **Every 3rd mission ends in a boss fight.** The arena seals behind you and **Big Cheese**, a rat general's cheese-turret tank, attacks with lobbed cannon barrages, machine-gun sweeps and ramming charges (jump over it or dash through). Below half health it gets enraged and faster. Each boss has more health than the last, the Golden Egg only drops once it's destroyed, and the shop is closed during the fight.
+- **Every mission rolls a variant** that changes its makeup: *Front Line*, *Crow Swarm*, *Armored Division*, *Rat Patrol*, *Gold Rush*, *Ambush Alley* or *Chick Rescue*. The theme (desert, dusk, night) also changes, and neither repeats two missions in a row.
+- **Ambushes:** some stretches are traps. Shutters slam down on both sides and enemy waves parachute in. Clear every wave to reopen the way and earn a reward drop.
+- **Rescue the chicks:** caged chicks are hidden around each level, some in bunkers, up on sky bridges or guarded by squads. Break the cage with any attack. The chick salutes and leaves a gift (seeds, a heart, armor or a power-up).
+- **Mission rank:** clearing a mission grades you **S / A / B / C** on chicks rescued, enemies defeated, hits taken and time against par. Better ranks pay a bigger score bonus.
 - Reach the **Golden Egg** to clear a mission. The next one is harder, and you keep your seeds, skills and armor. Your best mission and score are saved in your browser.
 
 ## Development
@@ -74,4 +83,5 @@ node --test tests/level.test.js tests/game.test.js tests/music.test.js
 | `js/audio.js` | Synthesized sound effects (Web Audio) |
 | `js/music.js` | Adaptive soundtrack, synthesized live: title, depot and three mission themes plus jingles; gets more intense in combat |
 | `js/main.js` | Browser bootstrap: input, HUD, shop, game loop |
+| `js/touch.js` | On-screen touch controls (turned into the same key events the keyboard sends) |
 | `tests/` | `node:test` suites for the level generator and the engine |

@@ -147,7 +147,8 @@ test('generated levels are valid and beatable (300 combos)', () => {
     assert.equal(L.tileSize, 16, ctx);
     assert.equal(L.seed, seed, ctx);
     assert.equal(L.stage, stage, ctx);
-    assert.equal(L.theme, GL.THEMES[(stage - 1) % 3], ctx);
+    assert.ok(GL.THEMES.includes(L.theme), ctx);
+    assert.ok(GL.VARIANTS.some((v) => v.id === L.variant), ctx);
     assert.equal(L.tiles.length, 18, ctx);
     for (const row of L.tiles) assert.equal(row.length, W, ctx);
     assert.equal(L.walk.length, W, ctx);
@@ -287,6 +288,33 @@ test('generated levels are valid and beatable (300 combos)', () => {
       }
     }
 
+    // chick cages: sitting on something standable, never inside solid
+    assert.ok(L.cages.length >= GL.getVariant(L.variant).minCages || 2, `${ctx} cages ${L.cages.length}`);
+    for (const c of L.cages) {
+      assert.ok(!rectHitsSolid(L, c), `${ctx} cage in solid`);
+      const below = tileAt(L, Math.floor((c.x + 7) / T), Math.floor((c.y + c.h) / T));
+      assert.ok(SOLID.has(below) || below === '=', `${ctx} cage floating`);
+      assert.equal(c.hp, 2);
+    }
+
+    // ambushes: flat floor, open shutter columns, wave enemies supported inside
+    assert.ok(L.ambushes.length >= 1, `${ctx} ambush count`);
+    for (const A of L.ambushes) {
+      for (let tx = A.x0; tx <= A.x1; tx++) assert.equal(L.walk[tx], A.row, `${ctx} ambush floor ${tx}`);
+      for (const wc of [A.x0, A.x1]) {
+        for (let y = A.row - 6; y < A.row; y++) assert.equal(L.tiles[y][wc], '.', `${ctx} shutter blocked`);
+      }
+      assert.ok(A.waves.length >= 1);
+      for (const wave of A.waves) {
+        assert.ok(wave.length >= 2);
+        for (const e of wave) {
+          assert.ok(e.minX > A.x0 * T && e.maxX + e.w < A.x1 * T, `${ctx} wave enemy outside ambush`);
+          if (e.type !== 'crow') assert.equal(e.y + 14, A.row * T);
+        }
+      }
+      for (const e of L.enemies) assert.ok(e.maxX + e.w <= A.x0 * T || e.minX >= (A.x1 + 1) * T, `${ctx} static enemy in ambush`);
+    }
+
     // wind zones within level
     for (const wz of L.windZones) {
       assert.ok(wz.x >= T && wz.x + wz.w <= (W - 1) * T && wz.y >= 0 && wz.y + wz.h <= 18 * T, ctx);
@@ -362,4 +390,31 @@ test('every 3rd mission ends in a sealed one-screen boss arena', () => {
     }
   }
   for (const stage of [1, 2, 4, 5, 7]) assert.equal(GL.createLevel({ seed: 5, stage }).boss, null);
+});
+
+test('missions roll variants and themes without immediate repeats', () => {
+  assert.deepEqual(GL.pickMission(123, 1, null, null), { variant: 'frontline', theme: 'desert' });
+  const seen = new Set();
+  for (let seed = 1; seed < 200; seed++) {
+    let prev = GL.pickMission(seed, 1);
+    for (let stage = 2; stage < 10; stage++) {
+      const m = GL.pickMission(seed * 31, stage, prev.variant, prev.theme);
+      assert.notEqual(m.variant, prev.variant);
+      assert.notEqual(m.theme, prev.theme);
+      seen.add(m.variant);
+      prev = m;
+    }
+  }
+  assert.equal(seen.size, GL.VARIANTS.length, 'every variant shows up');
+  // Variants really change the level makeup.
+  let crowsA = 0, crowsB = 0, cages = 0, amb = 0;
+  for (let i = 0; i < 20; i++) {
+    crowsA += GL.createLevel({ seed: i + 9, stage: 4, variant: 'frontline' }).enemies.filter((e) => e.type === 'crow').length;
+    crowsB += GL.createLevel({ seed: i + 9, stage: 4, variant: 'crows' }).enemies.filter((e) => e.type === 'crow').length;
+    cages += GL.createLevel({ seed: i + 9, stage: 4, variant: 'rescue' }).cages.length;
+    amb += GL.createLevel({ seed: i + 9, stage: 4, variant: 'ambush' }).ambushes.length;
+  }
+  assert.ok(crowsB > crowsA * 2, `crows ${crowsA} -> ${crowsB}`);
+  assert.ok(cages >= 20 * 5);
+  assert.ok(amb >= 20 * 2.5, `ambushes ${amb}`);
 });
