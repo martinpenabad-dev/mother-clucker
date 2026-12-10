@@ -319,10 +319,23 @@
     function drawGoal() {
       const g = level.goal;
       if (!g) return;
+      const boss = game.boss;
+      let drop = 0;
+      if (boss && boss.state !== 'dead') return; // locked until the boss falls
+      if (boss) {
+        const t = num(boss.deadTime, 99);
+        if (t < 1.4) {
+          const k = Math.max(0, 1 - t / 1.1);
+          drop = -Math.round(k * k * 170);
+          // beam of light guiding the egg down
+          ctx.fillStyle = 'rgba(255, 243, 176, ' + (0.25 * (1 - t / 1.4)).toFixed(3) + ')';
+          ctx.fillRect(Math.round(g.x + 2), 0, num(g.w, 16) - 4, Math.round(g.y + num(g.h, 20)));
+        }
+      }
       const egg = sprites.goldenEgg;
       const bob = Math.round(Math.sin(T * 3) * 2);
       const ex = Math.round(g.x + num(g.w, 16) / 2 - egg.width / 2);
-      const ey = Math.round(g.y + num(g.h, 20) - egg.height - 2 + bob);
+      const ey = Math.round(g.y + num(g.h, 20) - egg.height - 2 + bob + drop);
       const pulse = 10 + Math.sin(T * 4) * 2;
       disc(ctx, 'rgba(255, 225, 77, 0.16)', ex + 8, ey + 7, pulse + 4);
       disc(ctx, 'rgba(255, 243, 176, 0.22)', ex + 8, ey + 7, pulse);
@@ -533,6 +546,303 @@
       if (Math.floor(T * 10 + c.x) % 3 === 0) {
         disc(ctx, 'rgba(60, 54, 50, 0.5)', cx, cy - 8, 2);
       }
+    }
+
+    // -------------------------------------------------------------------------
+    // BOSS: "BIG CHEESE" — rat general's tank with a cheese-wedge turret.
+    // Drawn procedurally at 64x46, facing LEFT; the right-facing copy is mirrored.
+    // Hitbox (56x36) maps to canvas x 4..59, bottom row 45.
+    // -------------------------------------------------------------------------
+    const BOSS_W = 64;
+    const BOSS_H = 46;
+    function buildBossFrame(frame) {
+      const [c, b] = makeCanvas(BOSS_W, BOSS_H);
+      const px = (col, x, y, w = 1, h = 1) => {
+        b.fillStyle = col;
+        b.fillRect(x, y, w, h);
+      };
+      // --- antenna + cheese flag (waves per frame)
+      px(INK, 52, 0, 1, 10);
+      px('#c4d0de', 51, 0, 1, 9);
+      const wave = frame ? 1 : 0;
+      px(INK, 53, 0 + wave, 7, 5);
+      px('#f2c14e', 53, 1 + wave, 6, 3);
+      px('#b8741a', 55, 2 + wave, 1, 1);
+
+      // --- treads
+      px(INK, 6, 34, 54, 12);
+      px('#3a3f47', 7, 35, 52, 10);
+      for (let x = 7 + (frame ? 2 : 0); x < 59; x += 4) px('#7d8a9c', x, 35, 2, 1);
+      for (let x = 9 + (frame ? 0 : 2); x < 59; x += 4) px('#272d38', x, 44, 2, 1);
+      for (const wx of [13, 23, 33, 43, 53]) {
+        disc(b, '#1e2329', wx, 40, 4);
+        disc(b, '#5c636e', wx, 40, 3);
+        disc(b, '#8a94a3', wx - 1, 39, 1);
+        px('#1e2329', wx, 40, 1, 1);
+      }
+
+      // --- hull (sloped glacis at the front/left)
+      for (let y = 21; y <= 34; y++) {
+        const left = 4 + Math.max(0, Math.floor((27 - y) / 2));
+        px(INK, left, y, 62 - left, 1);
+        if (y > 21 && y < 34) px('#5f6b3a', left + 1, y, 60 - left, 1);
+      }
+      px('#8a9656', 8, 22, 53, 1);
+      px('#74804a', 6, 23, 55, 1);
+      px('#3f4826', 5, 32, 56, 2);
+      // armor skirt seams + rivets
+      for (let x = 14; x < 60; x += 11) px('#3f4826', x, 24, 1, 8);
+      for (let x = 9; x < 60; x += 5) {
+        px('#c4d0de', x, 30, 1, 1);
+        px('#272d38', x, 31, 1, 1);
+      }
+      // stencilled star
+      const star = [[0, -2], [-1, -1], [0, -1], [1, -1], [-2, 0], [-1, 0], [0, 0], [1, 0], [2, 0], [-1, 1], [1, 1], [-1, 2], [1, 2]];
+      for (const [dx, dy] of star) px('#e8dcb0', 48 + dx, 27 + dy, 1, 1);
+      // hull machine gun
+      px(INK, 0, 25, 8, 4);
+      px('#56616d', 1, 26, 7, 2);
+      px('#9aa5b1', 1, 26, 7, 1);
+
+      // --- cheese-wedge turret
+      for (let x = 18; x <= 50; x++) {
+        const top = 8 + Math.round((x - 18) * -0.34) + 11; // low at the front, high at the back
+        const t = Math.max(8, Math.min(19, top));
+        px(INK, x, t - 1, 1, 22 - t + 1);
+        px('#f2c14e', x, t, 1, 20 - t);
+        px('#ffe58a', x, t, 1, 1);
+        px('#d99a2b', x, 18, 1, 2);
+      }
+      px(INK, 17, 18, 1, 4);
+      px(INK, 51, 7, 1, 15);
+      for (const [hx, hy, hr] of [[27, 16, 1.6], [36, 13, 2.2], [44, 16, 1.6], [40, 18, 1.2], [31, 18.5, 1]]) {
+        disc(b, '#b8741a', hx, hy, hr);
+        px('#8a5410', Math.round(hx), Math.round(hy + hr - 1), 1, 1);
+      }
+      // steel turret ring
+      px(INK, 16, 20, 37, 2);
+      px('#7d8a9c', 17, 20, 35, 1);
+
+      // --- main cannon (pointing left)
+      px(INK, 3, 11, 16, 5);
+      px('#434d5e', 4, 12, 15, 3);
+      px('#9aa5b1', 4, 12, 15, 1);
+      px(INK, 0, 10, 5, 7);
+      px('#56616d', 1, 11, 3, 5);
+      px('#c4d0de', 1, 11, 3, 1);
+
+      // --- rat commander in the hatch (monocle, officer helmet)
+      px(INK, 39, 2, 10, 8);
+      px('#8a7a6a', 40, 4, 8, 5);
+      px('#b0a090', 40, 4, 8, 1);
+      px(INK, 38, 5, 2, 2); // snout tip outline
+      px('#e88a9a', 37, 5, 2, 1); // nose
+      px(INK, 42, 5, 1, 1); // eye
+      px('#ffffff', 41, 4, 3, 3);
+      px(INK, 42, 5, 1, 1);
+      px('#ffd166', 44, 6, 1, 2); // monocle chain
+      px('#c9b0a0', 47, 1, 3, 3); // ear
+      px('#e8a0a8', 48, 2, 1, 1);
+      px(INK, 39, 0, 9, 3); // helmet
+      px('#4f6d3a', 40, 1, 7, 2);
+      px('#749852', 40, 1, 7, 1);
+      px('#ffd166', 43, 1, 1, 1);
+      for (let i = 0; i < 3; i++) px('#d8d0c0', 34 + i, 7 + i, 1, 1); // whiskers
+      return c;
+    }
+    function mirror(src) {
+      const [c, m] = makeCanvas(src.width, src.height);
+      m.translate(src.width, 0);
+      m.scale(-1, 1);
+      m.drawImage(src, 0, 0);
+      return c;
+    }
+    const bossLeft = [buildBossFrame(0), buildBossFrame(1)];
+    const bossArt = { left: bossLeft, right: bossLeft.map(mirror) };
+
+    function bossDrawPos(b) {
+      return [Math.round(b.x - 4), Math.round(b.y + num(b.h, 36) - BOSS_H)];
+    }
+
+    function drawBoss(b) {
+      if (!b || b.state === 'dormant' && !bossOnScreen(b)) return;
+      const right = num(b.dir, -1) >= 0;
+      const moving = Math.abs(num(b.vx, 0)) > 4;
+      const frameIdx = moving ? Math.floor(T * 12) % 2 : Math.floor(T * 2) % 2;
+      const spr = bossArt[right ? 'right' : 'left'][frameIdx];
+      let [dx, dy] = bossDrawPos(b);
+      const aiming = num(b.aimTimer, 0) > 0;
+      if (b.state === 'dying') {
+        dx += Math.round((Math.random() - 0.5) * 4);
+        dy += Math.round((Math.random() - 0.5) * 2);
+      } else if (aiming && b.attack === 'ram') {
+        dx += Math.round(Math.sin(T * 60) * 1.5); // engine revving
+      }
+
+      if (b.state === 'dead') {
+        // Burning wreck
+        ctx.drawImage(spr, dx, dy + 3);
+        ctx.globalAlpha = 0.72;
+        ctx.drawImage(tintOf(spr, '#1a0c08'), dx, dy + 3);
+        ctx.globalAlpha = 1;
+        for (let i = 0; i < 3; i++) {
+          const t = (T * 0.6 + i / 3) % 1;
+          disc(ctx, t < 0.4 ? 'rgba(70, 62, 58, 0.75)' : 'rgba(110, 102, 96, 0.5)', dx + 22 + i * 10 + t * 8, dy + 14 - t * 40, 3 + t * 7);
+        }
+        if (Math.floor(T * 8) % 2 === 0) {
+          disc(ctx, '#ff8c1a', dx + 30, dy + 20, 2);
+          addLight(dx + 30, dy + 20, 30, [255, 140, 60], 0.6);
+        }
+        return;
+      }
+
+      const flashing = (num(b.hurtTimer, 0) > 0 && Math.floor(T * 40) % 2 === 0) || (b.state === 'dying' && Math.floor(T * 16) % 2 === 0);
+      ctx.drawImage(flashing ? tintOf(spr, '#ffffff') : spr, dx, dy);
+      if (b.phase === 2 && b.state !== 'dying') {
+        // Enraged: red pulse + leaking smoke and sparks
+        ctx.globalAlpha = 0.18 + 0.12 * Math.sin(T * 10);
+        ctx.drawImage(tintOf(spr, '#ff2a1a'), dx, dy);
+        ctx.globalAlpha = 1;
+        const t = (T * 1.4) % 1;
+        disc(ctx, 'rgba(50, 46, 44, 0.65)', dx + (right ? 14 : 48) + t * 6, dy + 22 - t * 26, 2 + t * 5);
+        if (Math.floor(T * 14) % 5 === 0) {
+          ctx.fillStyle = '#ffe14d';
+          ctx.fillRect(dx + 30 + Math.round(Math.random() * 16), dy + 24, 1, 1);
+        }
+      }
+
+      // Telegraphs
+      const barrelX = right ? dx + BOSS_W - 1 : dx;
+      const mgX = right ? dx + BOSS_W - 1 : dx;
+      if (aiming) {
+        drawExclaim(dx + 44 - (right ? 12 : 0), dy - 14);
+        if (b.attack === 'cannon' && Math.floor(T * 16) % 2 === 0) {
+          disc(ctx, '#ffe14d', barrelX, dy + 13, 3);
+          addLight(barrelX, dy + 13, 30, [255, 200, 80], 0.8);
+        } else if (b.attack === 'mg' && Math.floor(T * 20) % 2 === 0) {
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(mgX - 1, dy + 26, 3, 3);
+          addLight(mgX, dy + 27, 18, [255, 220, 150], 0.7);
+        } else if (b.attack === 'ram') {
+          // exhaust puffs out the back
+          const back = right ? dx + 4 : dx + BOSS_W - 4;
+          disc(ctx, 'rgba(70, 64, 60, 0.7)', back + Math.sin(T * 30) * 2, dy + 26, 3);
+          addLight(dx + BOSS_W / 2, dy + 28, 44, [255, 60, 40], 0.5);
+        }
+      }
+      if (num(b.muzzle, 0) > 0) {
+        const mg = b.attack === 'mg';
+        drawMuzzleFlash(mg ? mgX : barrelX, dy + (mg ? 27 : 13), right ? 1 : -1, mg ? 2 : 4, false);
+        addLight(barrelX, dy + 13, mg ? 30 : 60, [255, 190, 90], 1);
+      }
+      if (b.attack === 'ram' && !aiming) {
+        // speed lines
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.7)';
+        for (let i = 0; i < 4; i++) {
+          const lx = right ? dx - 8 - i * 5 : dx + BOSS_W + 4 + i * 5;
+          ctx.fillRect(lx, dy + 18 + i * 6, 6 - i, 1);
+        }
+      }
+    }
+
+    function bossOnScreen(b) {
+      const cam = game.camera || {};
+      return b.x + num(b.w, 56) > num(cam.x, 0) - 20 && b.x < num(cam.x, 0) + VIEW_W + 20;
+    }
+
+    // Screen-space boss UI: WARNING banner during the intro + health bar.
+    const bossUi = { shownHp: null, lagHp: null, introAt: null };
+    function drawBossUi() {
+      const b = game.boss;
+      if (!b || b.state === 'dormant' || b.state === 'dead') {
+        bossUi.shownHp = null;
+        bossUi.introAt = null;
+        return;
+      }
+      if (bossUi.introAt === null) bossUi.introAt = T;
+      const since = T - bossUi.introAt;
+      const maxHp = Math.max(1, num(b.maxHp, 1));
+      const hp = Math.max(0, num(b.hp, 0));
+      if (bossUi.shownHp === null) {
+        bossUi.shownHp = 0;
+        bossUi.lagHp = 0;
+      }
+      // Bar fills dramatically during the intro, then tracks damage with a white "lag" segment.
+      const fill = b.state === 'intro' ? Math.min(hp, maxHp * Math.min(1, since / 1.6)) : hp;
+      bossUi.shownHp = fill;
+      bossUi.lagHp = bossUi.lagHp < fill ? fill : bossUi.lagHp + (fill - bossUi.lagHp) * 0.06;
+
+      // WARNING banner
+      if (b.state === 'intro' && since < 2.6) {
+        const on = Math.floor(since * 5) % 2 === 0;
+        const y = 70;
+        ctx.fillStyle = 'rgba(120, 0, 10, 0.35)';
+        ctx.fillRect(0, y - 22, VIEW_W, 44);
+        for (const sy of [y - 24, y + 20]) {
+          for (let x = -16; x < VIEW_W + 16; x += 16) {
+            const off = Math.floor(T * 40) % 16;
+            ctx.fillStyle = '#ffcc33';
+            ctx.beginPath();
+            ctx.moveTo(x + off, sy);
+            ctx.lineTo(x + off + 8, sy);
+            ctx.lineTo(x + off + 4, sy + 4);
+            ctx.lineTo(x + off - 4, sy + 4);
+            ctx.fill();
+          }
+          ctx.fillStyle = INK;
+          ctx.fillRect(0, sy - 1, VIEW_W, 1);
+          ctx.fillRect(0, sy + 4, VIEW_W, 1);
+        }
+        if (on) {
+          ctx.save();
+          ctx.font = 'bold 34px Impact, "Arial Black", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.lineJoin = 'round';
+          ctx.lineWidth = 7;
+          ctx.strokeStyle = INK;
+          ctx.strokeText('WARNING!', VIEW_W / 2, y - 2);
+          ctx.fillStyle = '#ff3b3b';
+          ctx.fillText('WARNING!', VIEW_W / 2, y - 2);
+          ctx.restore();
+        }
+        drawOutlinedText('A HUGE ENEMY IS APPROACHING', VIEW_W / 2, y + 15, '#ffd166', 8);
+      }
+
+      // Health bar along the bottom of the screen
+      const bw = 220;
+      const bx = Math.round(VIEW_W / 2 - bw / 2);
+      const by = VIEW_H - 16;
+      ctx.fillStyle = INK;
+      ctx.fillRect(bx - 3, by - 3, bw + 6, 11);
+      ctx.fillStyle = '#3a2228';
+      ctx.fillRect(bx, by, bw, 5);
+      ctx.fillStyle = '#fff6e0';
+      ctx.fillRect(bx, by, Math.round((bw * bossUi.lagHp) / maxHp), 5);
+      const w = Math.round((bw * bossUi.shownHp) / maxHp);
+      const enraged = b.phase === 2;
+      ctx.fillStyle = enraged && Math.floor(T * 6) % 2 === 0 ? '#ff5a4f' : '#d92638';
+      ctx.fillRect(bx, by, w, 5);
+      ctx.fillStyle = enraged ? '#ffb347' : '#ff6b5a';
+      ctx.fillRect(bx, by, w, 1);
+      ctx.fillStyle = '#7a1220';
+      ctx.fillRect(bx, by + 4, w, 1);
+      for (let i = 1; i < 10; i++) {
+        ctx.fillStyle = 'rgba(20, 14, 24, 0.5)';
+        ctx.fillRect(bx + Math.round((bw * i) / 10), by, 1, 5);
+      }
+      ctx.save();
+      ctx.font = 'bold 9px Impact, "Arial Black", sans-serif';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'alphabetic';
+      ctx.lineWidth = 3;
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = INK;
+      const label = String(b.name || 'BOSS') + (num(b.number, 1) > 1 ? ' MK.' + num(b.number, 1) : '');
+      ctx.strokeText(label, bx, by - 5);
+      ctx.fillStyle = '#ffd166';
+      ctx.fillText(label, bx, by - 5);
+      ctx.restore();
     }
 
     // -------------------------------------------------------------------------
@@ -851,7 +1161,8 @@
       let text = null;
       let alpha = 1;
       let slide = 0;
-      if (game.state === 'playing' && T < 2.4) {
+      const bossBusy = game.boss && game.boss.state !== 'dormant' && game.boss.state !== 'dead';
+      if (game.state === 'playing' && T < 2.4 && !bossBusy) {
         text = 'MISSION ' + num(game.stage, 1) + ' START!';
         slide = T < 0.3 ? (1 - T / 0.3) * VIEW_W : 0;
         alpha = T > 2 ? (2.4 - T) / 0.4 : 1;
@@ -1013,6 +1324,10 @@
       const p = game.player;
       if (p && playing) drawShadow(p.x + num(p.w, 12) / 2, p.y + num(p.h, 13), 18);
 
+      const boss = game.boss;
+      if (boss && boss.state !== 'dead') drawShadow(boss.x + num(boss.w, 56) / 2, boss.y + num(boss.h, 36), 60);
+      if (boss) drawBoss(boss);
+
       for (const c of arr(game.corpses)) drawCorpse(c);
       for (const e of enemies) if (e.alive) drawEnemy(e);
 
@@ -1053,6 +1368,7 @@
       ctx.restore();
       ctx.globalAlpha = 1;
 
+      drawBossUi();
       drawBanner();
     }
 

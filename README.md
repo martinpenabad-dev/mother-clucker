@@ -39,6 +39,7 @@ Sound and music start after your first click or key press (browsers block audio 
 | Drop through platform | `S` / `↓` on a platform |
 | Supply Depot (shop) | `B` / `Tab`, or `E` next to a depot hut |
 | Next mission / start | `Enter` |
+| Pause menu | `Esc` / `P` (also pauses automatically when you switch windows) |
 | Restart run | `R` |
 | Mute sound effects / music | `M` / `N` |
 
@@ -49,6 +50,7 @@ Sound and music start after your first click or key press (browsers block audio 
 - **Armor** absorbs a hit before you lose a heart. It shows as a helmet on your chicken.
 - **Enemies fight back.** Watch for the red `!`, which means an attack is coming. Beetle tanks fire shells, rat soldiers shoot aimed bullets, crows drop bombs, and armored crabs charge. Armored crabs deflect eggs, so use Kick or Ground Pound on them.
 - Every level is **procedurally generated** and can always be finished without any skills. Skills open bonus routes and hidden stashes.
+- **Every 3rd mission ends in a boss fight.** The arena seals behind you and **Big Cheese**, a rat general's cheese-turret tank, attacks with lobbed cannon barrages, machine-gun sweeps and ramming charges (jump over it or dash through). Below half health it gets enraged and faster. Each boss has more health than the last, the Golden Egg only drops once it's destroyed, and the shop is closed during the fight.
 - Reach the **Golden Egg** to clear a mission. The next one is harder, and you keep your seeds, skills and armor. Your best mission and score are saved in your browser.
 
 ## Development

@@ -158,6 +158,38 @@
       arp: true,
     },
 
+    // Boss battle: relentless C-minor, always in full-chorus mode.
+    boss: {
+      title: 'Big Cheese Assault',
+      key: 48, // C3
+      tempo: 168,
+      alwaysChorus: true,
+      chords: [
+        chord(0, true), chord(8, false), chord(10, false), chord(7, false),
+        chord(0, true), chord(1, false), chord(10, false), chord(7, false),
+      ],
+      bass: [0, 0, 12, 0, 0, 0, 12, 0, 0, 0, 12, 0, 0, 7, 12, 7],
+      drums: {
+        low: { kick: 'x.x.x.x.x.x.x.x.', snare: '....x.......x...', hat: 'xxxxxxxxxxxxxxxx' },
+        high: { kick: 'x.x.x.x.x.x.x.x.', snare: '....x.......x...', hat: 'xxxxxxxxxxxxxxxx' },
+        fill: '....x...xxxxxxxx',
+      },
+      stabs: { verse: [0, 3, 6, 10, 12], chorus: [0, 3, 6, 10, 12] },
+      lead: [
+        [[0, 12, 2], [2, 12, 2], [4, 15, 2], [6, 12, 2], [8, 19, 4], [12, 17, 2], [14, 15, 2]],
+        [[0, 15, 4], [4, 12, 4], [8, 8, 4], [12, 12, 4]],
+        [[0, 14, 2], [2, 14, 2], [4, 17, 2], [6, 14, 2], [8, 22, 4], [12, 20, 2], [14, 19, 2]],
+        [[0, 19, 8], [8, 23, 4], [12, 26, 4]],
+        [[0, 24, 4], [4, 22, 2], [6, 20, 2], [8, 19, 4], [12, 15, 4]],
+        [[0, 20, 4], [4, 17, 4], [8, 13, 8]],
+        [[0, 22, 4], [4, 20, 2], [6, 19, 2], [8, 17, 4], [12, 14, 4]],
+        [[0, 19, 4], [4, 23, 4], [8, 26, 4], [12, 31, 4]],
+      ],
+      leadOctave: 12,
+      pad: false,
+      arp: false,
+    },
+
     // ---------------------------------------------------------- jingles
     // events: [step, instrument, note(s), lengthInSteps]
     start: {
@@ -207,14 +239,25 @@
 
   const midiToFreq = (n) => 440 * Math.pow(2, (n - 69) / 12);
 
+  const MISSION_THEMES = ['desert', 'dusk', 'night'];
+
   // Decide which track fits the current game state (pure; exported for tests).
-  function pickTrack(state, theme) {
+  // Paused keeps whatever the mission is playing (the engine ducks it instead).
+  function pickTrack(state, theme, bossActive = false) {
     if (state === 'title') return 'title';
     if (state === 'shop') return 'depot';
     if (state === 'won') return 'win';
     if (state === 'lost') return 'gameover';
-    if (state === 'playing') return TRACKS[theme] && !TRACKS[theme].oneShot ? theme : 'desert';
+    if (state === 'playing' || state === 'paused') {
+      if (bossActive) return 'boss';
+      return MISSION_THEMES.includes(theme) ? theme : 'desert';
+    }
     return null;
+  }
+
+  function bossIsActive(game) {
+    const b = game && game.boss;
+    return !!b && (b.state === 'intro' || b.state === 'fight' || b.state === 'dying');
   }
 
   // 0..1 threat level from what's happening around the player (pure; exported for tests).
@@ -333,7 +376,7 @@
       if (this.ctx) {
         const t = this.ctx.currentTime;
         this.master.gain.cancelScheduledValues(t);
-        this.master.gain.setTargetAtTime(this.muted ? 0 : this.volume, t, 0.08);
+        this.master.gain.setTargetAtTime(this.muted ? 0 : this.volume * (this.ducked ? 0.25 : 1), t, 0.08);
         // Restart the current loop cleanly on unmute (jingles are simply skipped).
         const loop = this.wanted && TRACKS[this.wanted] && !TRACKS[this.wanted].oneShot ? this.wanted : null;
         if (!this.muted && loop) this.play(loop);
@@ -349,19 +392,23 @@
       this.lastUpdate = now;
 
       // Smooth the threat level so the music doesn't flicker between sections.
-      const target = game.state === 'playing' ? measureThreat(game) : 0;
+      const target = game.state === 'playing' || game.state === 'paused' ? measureThreat(game) : 0;
+      this.setDucked(game.state === 'paused');
       const rate = target > this.intensity ? 2.5 : 0.6;
       this.intensity += (target - this.intensity) * Math.min(1, dt * rate);
 
       const theme = game.level && game.level.theme;
-      const want = pickTrack(game.state, theme);
+      const want = pickTrack(game.state, theme, bossIsActive(game));
       const stageKey = `${game.runSeed}:${game.stage}`;
-      if (want !== this.wanted || (game.state === 'playing' && stageKey !== this.stageKey)) {
+      const inMission = game.state === 'playing' || game.state === 'paused';
+      if (want !== this.wanted || (inMission && stageKey !== this.stageKey)) {
         const prev = this.wanted;
         const newStage = stageKey !== this.stageKey;
         this.wanted = want;
         this.stageKey = stageKey;
-        if (want && game.state === 'playing' && (prev !== 'depot' || newStage)) {
+        // Fanfare only when a mission actually begins (not after shop/boss/pause).
+        const missionBegins = newStage || prev === null || prev === 'title' || prev === 'win' || prev === 'gameover';
+        if (want && want !== 'boss' && inMission && missionBegins) {
           this.play('start', want); // fanfare, then the mission theme
         } else if (want) {
           this.play(want);
@@ -386,6 +433,16 @@
         this.nextNoteTime += this.stepDur();
         this.step++;
       }
+    }
+
+    // Pause: drop the music to a muffled murmur instead of stopping it.
+    setDucked(ducked) {
+      if (!this.ctx || ducked === this.ducked) return;
+      this.ducked = ducked;
+      if (this.muted) return;
+      const t = this.ctx.currentTime;
+      this.master.gain.cancelScheduledValues(t);
+      this.master.gain.setTargetAtTime(ducked ? this.volume * 0.25 : this.volume, t, 0.12);
     }
 
     stepDur() {
@@ -495,7 +552,7 @@
     chooseSection(bar, loopBar) {
       const track = this.track;
       const phraseIsChorus = Math.floor(bar / track.chords.length) % 2 === 1;
-      const fighting = this.intensity > 0.55;
+      const fighting = this.intensity > 0.55 || track.alwaysChorus;
       const holding = this.section === 'chorus' && this.intensity > 0.3 && loopBar !== 0;
       this.section = phraseIsChorus || fighting || holding ? 'chorus' : 'verse';
     }
@@ -726,5 +783,5 @@
     }
   }
 
-  global.GameMusic = { Music, TRACKS, pickTrack, measureThreat, STEPS_PER_BAR };
+  global.GameMusic = { Music, TRACKS, pickTrack, measureThreat, bossIsActive, STEPS_PER_BAR };
 })(typeof window !== 'undefined' ? window : globalThis);

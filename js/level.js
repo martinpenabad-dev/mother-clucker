@@ -76,6 +76,17 @@
   const PICKUP_TYPES = ['armor', 'heart', 'hmg', 'spread', 'shield', 'magnet', 'seeds'];
   const THEMES = ['desert', 'dusk', 'night'];
 
+  // A boss guards the Golden Egg on every BOSS_EVERY-th mission.
+  const BOSS_EVERY = 3;
+  const BOSS_ARENA_COLS = 30; // gate + 28 interior + right wall = exactly one screen wide
+  function isBossStage(stage) {
+    return stage > 0 && stage % BOSS_EVERY === 0;
+  }
+  function bossHp(stage) {
+    const n = Math.max(1, Math.floor(stage / BOSS_EVERY));
+    return 40 + 20 * (n - 1);
+  }
+
   const SOLID = { '#': 1, S: 1, W: 1, R: 1, B: 1, M: 1, U: 1 };
   function isSolid(ch) {
     return SOLID[ch] === 1;
@@ -232,7 +243,9 @@
     const seed = (opts.seed === undefined || opts.seed === null ? 1 : opts.seed) >>> 0;
     const stage = Math.max(1, Math.floor(opts.stage || 1));
     const rng = mulberry32((seed ^ Math.imul(stage, 0x27d4eb2d) ^ 0x5bd1e995) >>> 0);
-    const targetLen = Math.min(150 + stage * 18, 260);
+    const bossStage = isBossStage(stage);
+    // Boss missions are a bit shorter: the arena is the climax.
+    const targetLen = Math.round(Math.min(150 + stage * 18, 260) * (bossStage ? 0.75 : 1));
     const MAXW = targetLen + 80;
     const b = makeBuilder(MAXW);
     const { tiles, walk } = b;
@@ -555,6 +568,46 @@
       };
     }
 
+    // Boss arena: flat stone floor exactly one screen wide. The engine seals the
+    // gate column behind the player and locks the camera while the fight lasts.
+    function segBossArena() {
+      const ag = 13;
+      for (let i = 0; i < 4; i++) b.ground(x++, ag);
+      const gate = x;
+      b.ground(x++, ag);
+      const a = x;
+      for (let i = 0; i < BOSS_ARENA_COLS - 2; i++) b.ground(x++, ag, 'S');
+      const ped = a + 25;
+      b.set(ped, ag - 1, 'S');
+      walk[ped] = ag - 1;
+      b.wall(x);
+      gy = ag;
+      const hp = bossHp(stage);
+      const bw = 56;
+      const bh = 36;
+      return {
+        goal: { x: ped * TILE_SIZE, y: (ag - 1) * TILE_SIZE - 20, w: 16, h: 20 },
+        width: x + 1,
+        boss: {
+          type: 'tank',
+          name: 'BIG CHEESE',
+          number: Math.floor(stage / BOSS_EVERY),
+          x: (a + 17) * TILE_SIZE,
+          y: ag * TILE_SIZE - bh,
+          w: bw,
+          h: bh,
+          minX: (a + 1) * TILE_SIZE,
+          maxX: (a + 24) * TILE_SIZE - bw,
+          arenaX: gate * TILE_SIZE,
+          arenaW: BOSS_ARENA_COLS * TILE_SIZE,
+          gateTx: gate,
+          groundRow: ag,
+          hp,
+          maxHp: hp,
+        },
+      };
+    }
+
     // ---------------- assemble ----------------
     segStart();
     segFlat(true);
@@ -598,7 +651,7 @@
       last = choice;
     }
     if (!midCoop) segCoop();
-    const end = segGoal();
+    const end = bossStage ? segBossArena() : segGoal();
     const width = end.width;
 
     // ---------------- top-ups ----------------
@@ -647,6 +700,7 @@
       theme: THEMES[(stage - 1) % THEMES.length],
       spawn: { x: 3 * TILE_SIZE, y: (startRow - 2) * TILE_SIZE },
       goal: end.goal,
+      boss: end.boss || null,
     });
   }
 
@@ -680,5 +734,8 @@
     createEmptyLevel,
     stageSeed,
     mulberry32,
+    BOSS_EVERY,
+    isBossStage,
+    bossHp,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

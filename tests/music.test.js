@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 
 require('../js/music.js');
 
-const { Music, TRACKS, pickTrack, measureThreat, STEPS_PER_BAR } = globalThis.GameMusic;
+const { Music, TRACKS, pickTrack, measureThreat, bossIsActive, STEPS_PER_BAR } = globalThis.GameMusic;
 
 // ---------------------------------------------------------------------------
 // Minimal Web Audio mock that enforces the API rules real browsers throw on.
@@ -162,6 +162,9 @@ test('pickTrack maps game states and themes to tracks', () => {
   for (const theme of ['desert', 'dusk', 'night']) assert.equal(pickTrack('playing', theme), theme);
   assert.equal(pickTrack('playing', 'unknown-theme'), 'desert');
   assert.equal(pickTrack('playing', 'win'), 'desert', 'jingles are never used as a mission theme');
+  assert.equal(pickTrack('playing', 'night', true), 'boss');
+  assert.equal(pickTrack('paused', 'dusk'), 'dusk', 'pausing keeps the mission music');
+  assert.equal(pickTrack('paused', 'dusk', true), 'boss');
 });
 
 test('measureThreat rises with on-screen enemies and fire, and is clamped to 1', () => {
@@ -257,6 +260,59 @@ test('mute silences scheduling and is remembered in storage', () => {
     assert.equal(music.toggleMute(), false);
     run(music, game, clock, 1);
     assert.ok(stats.oscStarted > before, 'music resumes after unmute');
+    assert.deepEqual(stats.errors, []);
+  } finally {
+    delete globalThis.window;
+  }
+});
+
+test('boss fight switches straight to the boss track and back without a fanfare', () => {
+  const { Ctx, stats, clock } = makeMockAudio();
+  globalThis.window = { AudioContext: Ctx };
+  try {
+    const music = new Music({}, null);
+    music.unlock();
+    const game = fakeGame({ state: 'playing', stage: 3, level: { theme: 'night', enemies: [] } });
+    run(music, game, clock, 5);
+    assert.equal(music.trackName, 'night');
+
+    game.boss = { state: 'dormant' };
+    assert.equal(bossIsActive(game), false);
+    run(music, game, clock, 0.5);
+    assert.equal(music.trackName, 'night');
+
+    game.boss.state = 'intro';
+    run(music, game, clock, 0.2);
+    assert.equal(music.trackName, 'boss', 'no fanfare before the boss');
+    run(music, game, clock, 2);
+    assert.equal(music.section, 'chorus', 'boss track is always full intensity');
+
+    game.boss.state = 'dead';
+    run(music, game, clock, 0.3);
+    assert.equal(music.trackName, 'night', 'mission theme resumes, no fanfare');
+    assert.deepEqual(stats.errors, []);
+  } finally {
+    delete globalThis.window;
+  }
+});
+
+test('pausing ducks the music and keeps the same track', () => {
+  const { Ctx, stats, clock } = makeMockAudio();
+  globalThis.window = { AudioContext: Ctx };
+  try {
+    const music = new Music({}, null);
+    music.unlock();
+    const game = fakeGame({ state: 'playing' });
+    run(music, game, clock, 5);
+    const track = music.trackName;
+    game.state = 'paused';
+    run(music, game, clock, 1);
+    assert.equal(music.trackName, track);
+    assert.equal(music.ducked, true);
+    game.state = 'playing';
+    run(music, game, clock, 1);
+    assert.equal(music.trackName, track, 'no fanfare after unpausing');
+    assert.equal(music.ducked, false);
     assert.deepEqual(stats.errors, []);
   } finally {
     delete globalThis.window;

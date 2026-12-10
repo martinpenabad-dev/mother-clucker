@@ -119,6 +119,13 @@
     const btnMute = $('btn-mute');
     const btnMusic = $('btn-music');
     const btnRestart = $('btn-restart');
+    const pauseScreen = $('pause-screen');
+    const pauseInfo = $('pause-info');
+    const btnResume = $('btn-resume');
+    const btnPauseMusic = $('btn-pause-music');
+    const btnPauseSfx = $('btn-pause-sfx');
+    const btnPauseRestart = $('btn-pause-restart');
+    const btnPauseQuit = $('btn-pause-quit');
 
     // Skill badges generated from SKILLS
     const badges = {};
@@ -311,6 +318,7 @@
     }
 
     function restartRun() {
+      pauseScreen.classList.add('hidden');
       endScreen.classList.add('hidden');
       shopScreen.classList.add('hidden');
       game.reset();
@@ -318,7 +326,55 @@
       updateHUD();
     }
 
+    function bossFightActive() {
+      const b = game.boss;
+      return !!b && (b.state === 'intro' || b.state === 'fight' || b.state === 'dying');
+    }
+
+    // ---------------------------------------------------------------- pause
+    function syncPauseButtons() {
+      if (btnPauseMusic) btnPauseMusic.textContent = music && music.muted ? 'MUSIC: OFF' : 'MUSIC: ON';
+      if (btnPauseSfx) btnPauseSfx.textContent = sfx.muted ? 'SFX: OFF' : 'SFX: ON';
+    }
+
+    function pauseGame() {
+      if (!game.pause()) return;
+      const boss = bossFightActive() ? ' • BOSS FIGHT' : '';
+      pauseInfo.textContent = `MISSION ${game.stage} • SCORE ${game.score}${boss}`;
+      syncPauseButtons();
+      pauseScreen.classList.remove('hidden');
+      for (const k of Object.keys(pressed)) pressed[k] = false;
+      keysDown.clear();
+    }
+
+    function resumeGame() {
+      if (!game.resume()) return;
+      pauseScreen.classList.add('hidden');
+    }
+
+    function togglePause() {
+      if (game.state === 'playing') pauseGame();
+      else if (game.state === 'paused') resumeGame();
+    }
+
+    function quitToTitle() {
+      pauseScreen.classList.add('hidden');
+      shopScreen.classList.add('hidden');
+      endScreen.classList.add('hidden');
+      game.reset();
+      game.state = 'title';
+      hud.classList.add('hidden');
+      titleBest.textContent = `BEST: ${bestText(game.getBest())}`;
+      titleScreen.classList.remove('hidden');
+      lastScore = -1;
+      updateHUD();
+    }
+
     function toggleShop() {
+      if (game.state === 'playing' && bossFightActive()) {
+        game.spawnPopup(game.player.x + game.player.w / 2, game.player.y - 10, 'NO SHOPPING IN COMBAT!', '#ff5a4f');
+        return;
+      }
       if (game.state === 'playing') {
         game.state = 'shop';
         renderShop();
@@ -347,12 +403,14 @@
       music.unlock();
       music.toggleMute();
       syncMusicButton();
+      syncPauseButtons();
     }
 
     function toggleMute() {
       if (typeof sfx.toggleMute !== 'function') return;
       const muted = sfx.toggleMute();
       btnMute.textContent = muted ? 'SFX: OFF' : 'SFX: ON';
+      syncPauseButtons();
     }
 
     const music = global.GameMusic ? new global.GameMusic.Music(sfx, storage) : null;
@@ -400,15 +458,34 @@
         }
         if (code === 'KeyE' && game.state === 'playing' && game.nearCoop) toggleShop();
         if (code === 'Escape' && game.state === 'shop') toggleShop();
+        else if (code === 'Escape' || code === 'KeyP') togglePause();
         if (code === 'KeyM') toggleMute();
         if (code === 'KeyN') toggleMusic();
-        if (code === 'KeyR' && ['playing', 'won', 'lost'].includes(game.state)) restartRun();
+        if (code === 'KeyR' && ['playing', 'paused', 'won', 'lost'].includes(game.state)) restartRun();
       }
       keysDown.add(code);
     });
 
     window.addEventListener('keyup', (e) => keysDown.delete(e.code));
-    window.addEventListener('blur', () => keysDown.clear());
+    window.addEventListener('blur', () => {
+      keysDown.clear();
+      pauseGame(); // auto-pause when the window loses focus
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) pauseGame();
+    });
+    const clickBtn = (btn, fn) => {
+      if (!btn) return;
+      btn.addEventListener('click', () => {
+        btn.blur();
+        fn();
+      });
+    };
+    clickBtn(btnResume, resumeGame);
+    clickBtn(btnPauseMusic, toggleMusic);
+    clickBtn(btnPauseSfx, toggleMute);
+    clickBtn(btnPauseRestart, restartRun);
+    clickBtn(btnPauseQuit, quitToTitle);
 
     btnStart.addEventListener('click', () => {
       btnStart.blur();

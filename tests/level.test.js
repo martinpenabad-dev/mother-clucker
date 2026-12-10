@@ -152,8 +152,10 @@ test('generated levels are valid and beatable (300 combos)', () => {
     for (const row of L.tiles) assert.equal(row.length, W, ctx);
     assert.equal(L.walk.length, W, ctx);
     assert.deepEqual(L.pickups, [], ctx);
-    const target = Math.min(150 + stage * 18, 260);
-    assert.ok(W >= target && W <= target + 45, `${ctx} width ${W}`);
+    const target = Math.round(Math.min(150 + stage * 18, 260) * (GL.isBossStage(stage) ? 0.75 : 1));
+    const slack = GL.isBossStage(stage) ? 70 : 45; // the boss arena is wider than the goal plateau
+    assert.ok(W >= target && W <= target + slack, `${ctx} width ${W}`);
+    assert.equal(!!L.boss, GL.isBossStage(stage), `${ctx} boss presence`);
 
     // walls
     for (let y = 0; y < 18; y++) {
@@ -328,3 +330,36 @@ test('levels have variety', () => {
 });
 
 module.exports = { dumpLevel };
+
+test('every 3rd mission ends in a sealed one-screen boss arena', () => {
+  assert.equal(GL.BOSS_EVERY, 3);
+  for (let seed = 1; seed <= 60; seed++) {
+    for (const stage of [3, 6, 9, 12]) {
+      const L = GL.createLevel({ seed: seed * 7919, stage });
+      const B = L.boss;
+      const ctx = `seed=${seed * 7919} stage=${stage}`;
+      assert.ok(B, ctx);
+      assert.equal(B.maxHp, GL.bossHp(stage), ctx);
+      assert.equal(B.hp, B.maxHp, ctx);
+      assert.ok(GL.bossHp(stage) > GL.bossHp(stage - 3) || stage === 3, `${ctx} hp scales`);
+      // Arena is exactly one screen wide and ends in the right wall.
+      assert.equal(B.arenaW, 480, ctx);
+      assert.equal(B.arenaX + B.arenaW, L.width * 16, ctx);
+      const gr = B.groundRow;
+      for (let tx = B.gateTx; tx < L.width - 1; tx++) {
+        assert.ok('#S'.includes(L.tiles[gr][tx]), `${ctx} arena floor at ${tx}`);
+      }
+      // Gate column is open until the engine seals it.
+      for (let y = gr - 5; y < gr; y++) assert.equal(L.tiles[y][B.gateTx], '.', `${ctx} gate open`);
+      // Boss stands on the floor inside its patrol range, which avoids the egg pedestal.
+      assert.equal(B.y + B.h, gr * 16, ctx);
+      assert.ok(B.minX >= B.arenaX + 32 && B.maxX + B.w <= L.goal.x, ctx);
+      assert.ok(B.x >= B.minX && B.x <= B.maxX, ctx);
+      // No regular enemies spawn inside the arena.
+      for (const e of L.enemies) assert.ok(e.maxX + e.w <= B.arenaX, `${ctx} enemy inside arena`);
+      // Egg pedestal is inside the arena.
+      assert.ok(L.goal.x > B.arenaX && L.goal.x < B.arenaX + B.arenaW, ctx);
+    }
+  }
+  for (const stage of [1, 2, 4, 5, 7]) assert.equal(GL.createLevel({ seed: 5, stage }).boss, null);
+});

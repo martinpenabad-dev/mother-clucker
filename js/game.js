@@ -234,6 +234,8 @@
       this.popups = [];
       this.nearCoop = false;
       this.bestSaved = false;
+      this.cameraLock = null;
+      this.boss = level.boss ? this.initBoss(level.boss) : null;
 
       const p = this.player;
       p.x = level.spawn.x;
@@ -264,6 +266,18 @@
       this.loadStage();
       this.state = 'playing';
       this.onUIUpdate();
+      return true;
+    }
+
+    pause() {
+      if (this.state !== 'playing') return false;
+      this.state = 'paused';
+      return true;
+    }
+
+    resume() {
+      if (this.state !== 'paused') return false;
+      this.state = 'playing';
       return true;
     }
 
@@ -795,6 +809,7 @@
       this.updateCollectibles(step);
       this.updatePickups(step);
       this.updateEnemies(step);
+      if (this.state === 'playing') this.updateBoss(step);
       if (this.state === 'playing') this.updateEnemyShots(step);
       this.updateParticles(step);
       this.updateCamera();
@@ -988,6 +1003,13 @@
         const s = this.enemyShots[i];
         if (Math.abs(s.x - cx) < PHYSICS.poundRadius && Math.abs(s.y - by) < 20) this.enemyShots.splice(i, 1);
       }
+      const b = this.boss;
+      if (b && this.bossVulnerable()) {
+        const bcx = b.x + b.w / 2;
+        if (Math.abs(bcx - cx) <= PHYSICS.poundRadius + b.w / 2 && Math.abs(b.y + b.h - by) <= 24) {
+          this.damageBoss(3, cx, by - 6);
+        }
+      }
     }
 
     resolveHorizontalCollisions() {
@@ -1155,6 +1177,15 @@
           this.damageEnemy(e, kind === 'kick' ? 3 : 1, this.player.dir);
         }
       }
+
+      const b = this.boss;
+      if (b && !hitSet.has('boss') && this.bossVulnerable() && rectsOverlap(box, b)) {
+        hitSet.add('boss');
+        this.triggerShake(kind === 'kick' ? 3 : 1.8, 0.12);
+        const hx = this.player.dir > 0 ? b.x + 4 : b.x + b.w - 4;
+        this.spawnExplosion(hx, box.y + box.h / 2, 0.45);
+        this.damageBoss(kind === 'kick' ? 3 : 1, hx, box.y + box.h / 2);
+      }
     }
 
     // ------------------------------------------------------------------ projectiles
@@ -1190,6 +1221,12 @@
             }
             break;
           }
+        }
+        const b = this.boss;
+        if (!dead && b && this.bossVulnerable() && rectsOverlap(s, b)) {
+          dead = true;
+          this.spawnSpark(s.x + s.w / 2, s.y + s.h / 2, '#ffd166');
+          this.damageBoss(1, s.x + s.w / 2, s.y + s.h / 2);
         }
         if (dead) this.shots.splice(i, 1);
       }
@@ -1561,7 +1598,9 @@
 
     updateCamera(snap = false) {
       const p = this.player;
-      const targetX = p.x + p.w / 2 - VIEW_W * 0.4 + p.dir * 26;
+      const targetX = this.cameraLock !== null && this.cameraLock !== undefined
+        ? this.cameraLock
+        : p.x + p.w / 2 - VIEW_W * 0.4 + p.dir * 26;
       const maxCamX = Math.max(0, this.level.width * TILE_SIZE - VIEW_W);
       const clampedX = Math.max(0, Math.min(maxCamX, targetX));
       const targetY = p.y - VIEW_H * 0.55;
@@ -1576,12 +1615,265 @@
       this.camera.y += (clampedY - this.camera.y) * 0.14;
     }
 
+    // ------------------------------------------------------------------ boss
+    // "Big Cheese": a rat general's tank with a cheese-wedge turret.
+    // States: dormant -> intro (gate seals, camera locks) -> fight -> dying -> dead.
+    initBoss(b) {
+      return Object.assign(b, {
+        state: 'dormant',
+        timer: 0,
+        phase: 1,
+        dir: -1,
+        vx: 0,
+        hurtTimer: 0,
+        muzzle: 0,
+        aimTimer: 0,
+        attack: null,
+        attackCooldown: 1.6,
+        burstLeft: 0,
+        burstTimer: 0,
+        ramDir: 0,
+        stunTimer: 0,
+        deathTimer: 0,
+        deadTime: 0,
+        boomTimer: 0,
+      });
+    }
+
+    bossVulnerable() {
+      const b = this.boss;
+      return !!b && (b.state === 'fight' || b.state === 'intro');
+    }
+
+    setGate(ch) {
+      const b = this.boss;
+      for (let y = b.groundRow - 6; y < b.groundRow; y++) this.setTile(b.gateTx, y, ch);
+    }
+
+    damageBoss(dmg, x, y) {
+      const b = this.boss;
+      if (!this.bossVulnerable()) return false;
+      if (b.state === 'intro') {
+        b.state = 'fight'; // shooting it early just starts the fight
+        b.timer = 0;
+      }
+      b.hp = Math.max(0, b.hp - dmg);
+      b.hurtTimer = 0.12;
+      this.score += 10 * dmg;
+      this.hitStop = Math.max(this.hitStop, 0.03);
+      if (x !== undefined) this.spawnBurst(x, y, '#ffd166', 4, 80);
+      this.sfx.peck();
+      if (b.hp <= b.maxHp / 2 && b.phase === 1) {
+        b.phase = 2;
+        this.triggerShake(4, 0.3);
+        this.spawnPopup(b.x + b.w / 2, b.y - 10, 'ENRAGED!', '#ff5a4f');
+      }
+      if (b.hp <= 0) {
+        b.state = 'dying';
+        b.deathTimer = 2.6;
+        b.attack = null;
+        b.aimTimer = 0;
+        b.vx = 0;
+        this.enemyShots.length = 0;
+        this.hitStop = Math.max(this.hitStop, 0.3);
+        this.sfx.explosion();
+      }
+      this.onUIUpdate();
+      return true;
+    }
+
+    bossBarrel() {
+      const b = this.boss;
+      return { x: b.dir < 0 ? b.x - 2 : b.x + b.w + 2, y: b.y + 9 };
+    }
+
+    bossFire(type, vx, vy) {
+      const sizes = { shell: [8, 5], bullet: [4, 3], bomb: [8, 8] };
+      const [w, h] = sizes[type];
+      const o = this.bossBarrel();
+      this.enemyShots.push({ x: o.x - w / 2, y: o.y - h / 2, w, h, vx, vy, type, life: 3.5, fromBoss: true });
+      this.boss.muzzle = 0.08;
+      this.sfx.enemyShoot();
+    }
+
+    startBossAttack() {
+      const b = this.boss;
+      const p = this.player;
+      const dist = Math.abs(p.x + p.w / 2 - (b.x + b.w / 2));
+      const r = this.rng();
+      // Ram is likelier when the player hugs the tank; cannon when far away.
+      const pRam = dist < 110 ? 0.45 : 0.2;
+      const pCannon = dist > 180 ? 0.5 : 0.3;
+      let attack = r < pRam ? 'ram' : r < pRam + pCannon ? 'cannon' : 'mg';
+      // Mix it up: avoid repeating the previous attack.
+      if (attack === b.lastAttack) {
+        const others = ['ram', 'cannon', 'mg'].filter((a) => a !== attack);
+        attack = others[Math.floor(this.rng() * others.length)];
+      }
+      b.attack = attack;
+      b.lastAttack = attack;
+      b.aimTimer = { ram: 0.8, cannon: 0.7, mg: 0.5 }[b.attack] * (b.phase === 2 ? 0.8 : 1);
+      b.vx = 0;
+    }
+
+    endBossAttack() {
+      const b = this.boss;
+      b.attack = null;
+      b.attackCooldown = (b.phase === 2 ? 1.1 : 1.9) + this.rng() * 0.7;
+    }
+
+    updateBoss(dt) {
+      const b = this.boss;
+      if (!b || b.state === 'dead') {
+        if (b) b.deadTime += dt;
+        return;
+      }
+      const p = this.player;
+      if (b.hurtTimer > 0) b.hurtTimer = Math.max(0, b.hurtTimer - dt);
+      if (b.muzzle > 0) b.muzzle = Math.max(0, b.muzzle - dt);
+      const pcx = p.x + p.w / 2;
+      const pcy = p.y + p.h / 2;
+      const bcx = b.x + b.w / 2;
+
+      if (b.state === 'dormant') {
+        if (p.x > b.arenaX + 3 * TILE_SIZE) {
+          b.state = 'intro';
+          b.timer = 2.4;
+          this.setGate('S');
+          this.cameraLock = b.arenaX;
+          this.triggerShake(3, 0.4);
+          this.spawnDust(b.arenaX + 8, b.groundRow * TILE_SIZE, 6);
+          this.sfx.pound();
+          this.onUIUpdate();
+        }
+        return;
+      }
+
+      if (b.state === 'dying') {
+        b.deathTimer -= dt;
+        b.boomTimer -= dt;
+        if (b.boomTimer <= 0) {
+          b.boomTimer = 0.11;
+          const ex = b.x + this.rng() * b.w;
+          const ey = b.y + this.rng() * b.h;
+          this.spawnExplosion(ex, ey, 0.7 + this.rng() * 0.8);
+          this.spawnDebris(ex, ey, ['#7d8a9c', '#ffd166', '#4f6d3a', '#272d38'], 3);
+          this.triggerShake(3, 0.12);
+          this.sfx.explosion();
+        }
+        if (b.deathTimer <= 0) this.defeatBoss();
+        return;
+      }
+
+      // Face the player (except mid-ram).
+      if (b.attack !== 'ram' || b.aimTimer > 0) b.dir = pcx < bcx ? -1 : 1;
+
+      if (b.state === 'intro') {
+        b.timer -= dt;
+        if (b.timer <= 0) b.state = 'fight';
+      } else if (b.stunTimer > 0) {
+        b.stunTimer -= dt;
+      } else if (!b.attack) {
+        // Cruise: keep a fighting distance from the chicken.
+        const dx = pcx - bcx;
+        const speed = b.phase === 2 ? 55 : 38;
+        let want = 0;
+        if (Math.abs(dx) < 120) want = -Math.sign(dx);
+        else if (Math.abs(dx) > 210) want = Math.sign(dx);
+        b.vx += (want * speed - b.vx) * Math.min(1, dt * 4);
+        b.attackCooldown -= dt;
+        if (b.attackCooldown <= 0) this.startBossAttack();
+      } else if (b.aimTimer > 0) {
+        b.aimTimer -= dt;
+        if (b.aimTimer <= 0) {
+          if (b.attack === 'cannon') {
+            const o = this.bossBarrel();
+            const spreads = b.phase === 2 ? [0.55, 0.8, 1, 1.2, 1.45] : [0.75, 1, 1.25];
+            const reach = Math.max(-230, Math.min(230, (pcx - o.x) / 1.05));
+            for (const k of spreads) this.bossFire('bomb', reach * k, -235);
+            this.triggerShake(2.5, 0.15);
+            this.endBossAttack();
+          } else if (b.attack === 'mg') {
+            b.burstLeft = b.phase === 2 ? 10 : 6;
+            b.burstTimer = 0;
+          } else if (b.attack === 'ram') {
+            b.ramDir = pcx < bcx ? -1 : 1;
+            b.dir = b.ramDir;
+          }
+        }
+      } else if (b.attack === 'mg') {
+        b.burstTimer -= dt;
+        if (b.burstTimer <= 0 && b.burstLeft > 0) {
+          const o = this.bossBarrel();
+          const sweep = (b.burstLeft % 4 - 1.5) * 0.06;
+          const ang = Math.atan2(pcy - o.y, pcx - o.x) + sweep;
+          this.bossFire('bullet', Math.cos(ang) * 155, Math.sin(ang) * 155);
+          b.burstTimer = 0.09;
+          b.burstLeft--;
+          if (b.burstLeft === 0) this.endBossAttack();
+        }
+      } else if (b.attack === 'ram') {
+        b.vx = b.ramDir * (b.phase === 2 ? 210 : 165);
+        if (Math.floor(this.time * 20) % 2 === 0) this.spawnDust(b.ramDir > 0 ? b.x : b.x + b.w, b.y + b.h, 1);
+        const hitWall = (b.ramDir < 0 && b.x <= b.minX) || (b.ramDir > 0 && b.x >= b.maxX);
+        if (hitWall) {
+          b.vx = 0;
+          b.stunTimer = 0.6;
+          this.triggerShake(4, 0.25);
+          this.sfx.pound();
+          this.endBossAttack();
+        }
+      }
+
+      if (b.attack && b.attack !== 'ram') b.vx = 0;
+      if (b.attack === 'ram' && b.aimTimer > 0) b.vx = 0;
+      b.x = Math.max(b.minX, Math.min(b.maxX, b.x + b.vx * dt));
+
+      // Contact: stomping bounces (pound hits hard), touching the hull hurts.
+      if (rectsOverlap(p, b)) {
+        const stomping = p.vy > 0 && p.y + p.h - p.vy * dt <= b.y + 8;
+        if (stomping) {
+          const dmg = p.pounding ? 3 : 1;
+          p.pounding = false;
+          p.vy = -300;
+          p.airJumpUsed = false;
+          this.sfx.bounce();
+          this.damageBoss(dmg, pcx, b.y);
+        } else {
+          this.damagePlayer(1, pcx < bcx ? -1 : 1);
+        }
+      }
+    }
+
+    defeatBoss() {
+      const b = this.boss;
+      b.state = 'dead';
+      b.deadTime = 0;
+      const cx = b.x + b.w / 2;
+      const cy = b.y + b.h / 2;
+      for (let i = 0; i < 3; i++) this.spawnExplosion(cx + (i - 1) * 18, cy - i * 4, 2);
+      this.spawnDebris(cx, cy, ['#7d8a9c', '#ffd166', '#4f6d3a', '#272d38'], 14);
+      this.triggerShake(6, 0.5);
+      this.sfx.explosion();
+      const bonus = 5000 * b.number;
+      this.score += bonus;
+      this.enemiesDefeated++;
+      this.spawnPopup(cx, b.y - 12, `BOSS DESTROYED! +${bonus}`, '#ffd166');
+      for (let i = 0; i < 12; i++) {
+        this.spawnDynamicSeed(cx - 6, b.y, (this.rng() - 0.5) * 220, -160 - this.rng() * 140, i * 0.5);
+      }
+      this.setGate('.');
+      this.cameraLock = null;
+      this.onUIUpdate();
+    }
+
     checkCoopProximity() {
       const p = this.player;
       this.nearCoop = this.level.coops.some((c) => rectsOverlap(p, { x: c.x - 10, y: c.y - 24, w: c.w + 20, h: c.h + 10 }));
     }
 
     checkGoal() {
+      if (this.boss && this.boss.state !== 'dead') return;
       if (!rectsOverlap(this.player, this.level.goal)) return;
       this.state = 'won';
       this.score += 1000 * this.stage;

@@ -536,3 +536,172 @@ test('smoke: 600 frames of random input on real generated stages', () => {
     }
   }
 });
+
+// ---------------------------------------------------------------------------
+// Pause
+// ---------------------------------------------------------------------------
+test('pause freezes the world and resume continues it', () => {
+  const game = new ChickenGame({ levelFactory: () => GameLevel.createEmptyLevel(60), seed: 1 });
+  stepFrames(game, 30, emptyInput());
+  assert.equal(game.pause(), true);
+  assert.equal(game.state, 'paused');
+  const snapshot = { x: game.player.x, y: game.player.y, t: game.time };
+  stepFrames(game, 60, emptyInput({ right: true, jumpPressed: true }));
+  assert.deepEqual({ x: game.player.x, y: game.player.y, t: game.time }, snapshot);
+  assert.equal(game.pause(), false, 'cannot pause twice');
+  assert.equal(game.resume(), true);
+  assert.equal(game.state, 'playing');
+  stepFrames(game, 30, emptyInput({ right: true }));
+  assert.ok(game.player.x > snapshot.x);
+  assert.equal(game.resume(), false, 'resume only from paused');
+});
+
+// ---------------------------------------------------------------------------
+// Boss
+// ---------------------------------------------------------------------------
+function bossGame(stage = 3) {
+  const game = new ChickenGame({ seed: 777 });
+  game.stage = stage;
+  game.loadStage();
+  game.state = 'playing';
+  return game;
+}
+
+function enterArena(game) {
+  const b = game.boss;
+  const p = game.player;
+  p.x = b.arenaX + 5 * TILE_SIZE;
+  p.y = b.groundRow * TILE_SIZE - p.h;
+  p.vx = p.vy = 0;
+  game.update(1 / 60, emptyInput());
+}
+
+test('boss appears only on every 3rd mission', () => {
+  assert.equal(bossGame(1).boss, null);
+  assert.equal(bossGame(2).boss, null);
+  assert.ok(bossGame(3).boss);
+  assert.ok(bossGame(6).boss.maxHp > bossGame(3).boss.maxHp);
+});
+
+test('entering the arena seals the gate, locks the camera and starts the intro', () => {
+  const game = bossGame();
+  const b = game.boss;
+  assert.equal(b.state, 'dormant');
+  assert.equal(game.getTile(b.gateTx, b.groundRow - 1), '.');
+  enterArena(game);
+  assert.equal(b.state, 'intro');
+  assert.equal(game.getTile(b.gateTx, b.groundRow - 1), 'S');
+  assert.equal(game.cameraLock, b.arenaX);
+  stepFrames(game, 60 * 3, emptyInput());
+  assert.equal(b.state, 'fight');
+  assert.ok(Math.abs(game.camera.x - b.arenaX) < 2, 'camera settled on the arena');
+});
+
+test('the boss fights back with telegraphed attacks', () => {
+  const game = bossGame();
+  enterArena(game);
+  const b = game.boss;
+  game.player.hp = 99;
+  let telegraphed = false;
+  let fired = 0;
+  for (let i = 0; i < 60 * 12; i++) {
+    game.player.invulnTimer = 10;
+    game.update(1 / 60, emptyInput());
+    if (b.aimTimer > 0) telegraphed = true;
+    fired += game.enemyShots.filter((s) => s.fromBoss && !s.counted).length;
+    for (const s of game.enemyShots) s.counted = true;
+  }
+  assert.ok(telegraphed, 'attacks are telegraphed');
+  assert.ok(fired >= 3, `boss fired ${fired} shots`);
+});
+
+test('the golden egg stays locked until the boss is destroyed', () => {
+  const game = bossGame();
+  enterArena(game);
+  const b = game.boss;
+  const p = game.player;
+  p.x = game.level.goal.x;
+  p.y = game.level.goal.y;
+  game.update(1 / 60, emptyInput());
+  assert.equal(game.state, 'playing', 'goal locked while boss alive');
+
+  // Wear it down with damage; it enrages at half health.
+  game.damageBoss(Math.ceil(b.maxHp / 2));
+  assert.equal(b.phase, 2);
+  game.damageBoss(b.maxHp);
+  assert.equal(b.state, 'dying');
+  assert.equal(b.hp, 0);
+  const scoreBefore = game.score;
+  for (let i = 0; i < 60 * 4 && b.state !== 'dead'; i++) {
+    p.invulnTimer = 10;
+    p.x = b.arenaX + 2 * TILE_SIZE;
+    game.update(1 / 60, emptyInput());
+  }
+  assert.equal(b.state, 'dead');
+  assert.ok(game.score >= scoreBefore + 5000, 'boss bonus awarded');
+  assert.equal(game.cameraLock, null);
+  assert.equal(game.getTile(b.gateTx, b.groundRow - 1), '.', 'gate reopens');
+
+  p.x = game.level.goal.x;
+  p.y = game.level.goal.y;
+  game.update(1 / 60, emptyInput());
+  assert.equal(game.state, 'won');
+});
+
+test('eggs, kicks and ground pounds all damage the boss', () => {
+  const game = bossGame();
+  enterArena(game);
+  const b = game.boss;
+  const p = game.player;
+  Object.keys(game.skills).forEach((k) => (game.skills[k] = true));
+  b.attackCooldown = 99;
+
+  // Egg shot
+  let hp = b.hp;
+  p.x = b.x - 60;
+  p.dir = 1;
+  game.update(1 / 60, emptyInput({ shootPressed: true }));
+  stepFrames(game, 30, () => {
+    p.invulnTimer = 10;
+    return emptyInput();
+  });
+  assert.equal(b.hp, hp - 1, 'egg deals 1');
+
+  // Kick
+  hp = b.hp;
+  p.x = b.x - p.w - 2;
+  p.y = b.y + b.h - p.h;
+  p.dir = 1;
+  p.invulnTimer = 10;
+  game.update(1 / 60, emptyInput({ kickPressed: true }));
+  assert.equal(b.hp, hp - 3, 'kick deals 3');
+
+  // Ground pound onto the turret
+  hp = b.hp;
+  p.x = b.x + b.w / 2 - p.w / 2;
+  p.y = b.y - 40;
+  p.onGround = false;
+  p.vy = 0;
+  game.startPound();
+  stepFrames(game, 20, () => {
+    p.invulnTimer = 10;
+    return emptyInput();
+  });
+  assert.ok(b.hp <= hp - 3, `pound dealt ${hp - b.hp}`);
+  assert.ok(p.vy < 0 || p.y < b.y, 'chicken bounces off the tank');
+});
+
+test('touching the tank hurts the chicken', () => {
+  const game = bossGame();
+  enterArena(game);
+  const b = game.boss;
+  const p = game.player;
+  b.attackCooldown = 99;
+  p.invulnTimer = 0;
+  p.armor = 0;
+  const hp = p.hp;
+  p.x = b.x + 10;
+  p.y = b.y + b.h - p.h;
+  game.update(1 / 60, emptyInput());
+  assert.equal(p.hp, hp - 1);
+});
