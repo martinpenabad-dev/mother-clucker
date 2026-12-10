@@ -7,8 +7,19 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="build" content="BUILD_ID" />
   <title>Mother Clucker — Pixel Chicken Run-and-Gun</title>
-  <link rel="stylesheet" href="style.css" />
+  <meta name="description" content="A free pixel-art chicken run-and-gun. Blast rats and crows with your egg blaster, rescue caged chicks and take down Big Cheese. Plays in the browser on desktop and phones." />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Mother Clucker" />
+  <meta property="og:description" content="One chicken. One egg blaster. Zero chill. A free pixel-art run-and-gun you play in the browser." />
+  <meta property="og:image" content="https://martinpenabad-dev.github.io/mother-clucker/icons/og-image.png" />
+  <meta property="og:url" content="https://martinpenabad-dev.github.io/mother-clucker/" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png" />
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
+  <link rel="stylesheet" href="style.css?v=BUILD_ID" />
 </head>
 <body>
   <div id="game-wrapper">
@@ -66,6 +77,7 @@
         <button class="menu-item" data-menu="records">RECORDS</button>
         <button class="menu-item" data-menu="howto">HOW TO PLAY</button>
         <button class="menu-item" data-menu="settings">SETTINGS</button>
+        <button class="menu-item" data-menu="credits">CREDITS</button>
       </nav>
       <div id="title-best" class="best-record">BEST: NO RECORD YET</div>
       <div class="menu-hint key-only">&uarr; &darr; choose &bull; Enter select</div>
@@ -122,6 +134,22 @@
       </div>
     </div>
 
+    <!-- Credits -->
+    <div id="credits-screen" class="overlay hidden menu-panel">
+      <div class="modal panel-modal credits-modal">
+        <h2>CREDITS</h2>
+        <p class="credits-big">MOTHER CLUCKER</p>
+        <p>Game by <strong>martinpenabad-dev</strong></p>
+        <p>Built with Claude Code</p>
+        <p>Every sprite, background, sound effect and song is generated in code. No image or audio files.</p>
+        <p class="credits-links">
+          <a href="https://github.com/martinpenabad-dev/mother-clucker" target="_blank" rel="noopener">Source code on GitHub</a>
+        </p>
+        <p class="credits-version">Version <span id="build-version">dev</span></p>
+        <button class="pixel-btn primary panel-back">BACK</button>
+      </div>
+    </div>
+
     <!-- Settings -->
     <div id="settings-screen" class="overlay hidden menu-panel">
       <div class="modal panel-modal">
@@ -129,8 +157,13 @@
         <div class="settings-list">
           <button id="btn-set-music" class="pixel-btn">MUSIC: ON</button>
           <button id="btn-set-sfx" class="pixel-btn">SFX: ON</button>
+          <label class="setting-slider">MUSIC VOLUME <input id="vol-music" type="range" min="0" max="100" step="5" value="100" /></label>
+          <label class="setting-slider">SFX VOLUME <input id="vol-sfx" type="range" min="0" max="100" step="5" value="100" /></label>
+          <button id="btn-set-quality" class="pixel-btn">GRAPHICS: AUTO</button>
+          <button id="btn-set-reducefx" class="pixel-btn">REDUCE FLASHING: OFF</button>
           <button id="btn-touch-title" class="pixel-btn">TOUCH: AUTO</button>
-          <button id="btn-reset-progress" class="pixel-btn danger">RESET PROGRESS</button>
+          <button id="btn-set-tutorial" class="pixel-btn">REPLAY TUTORIAL</button>
+          <button id="btn-reset-progress" class="pixel-btn danger wide">RESET PROGRESS</button>
         </div>
         <button class="pixel-btn primary panel-back">BACK</button>
       </div>
@@ -209,6 +242,17 @@
 
     <div id="now-playing" class="now-playing" aria-live="polite"></div>
 
+    <div id="tutorial-hint" class="tutorial-hint hidden" aria-live="polite"></div>
+
+    <div id="crash-screen" class="overlay hidden">
+      <div class="modal panel-modal crash-modal">
+        <h2>WELL, CLUCK.</h2>
+        <p>Something went wrong and the game stopped. Your achievements and records are saved.</p>
+        <p class="crash-detail" id="crash-detail"></p>
+        <button id="btn-crash-reload" class="pixel-btn primary">RESTART GAME</button>
+      </div>
+    </div>
+
     <div id="ach-toast" class="ach-toast hidden">
       <div class="ach-medal" id="ach-toast-icon"></div>
       <div>
@@ -230,16 +274,18 @@
     </div>
   </div>
 
-  <script src="js/audio.js"></script>
-  <script src="js/music.js"></script>
-  <script src="js/sprites.js"></script>
-  <script src="js/scenery.js"></script>
-  <script src="js/level.js"></script>
-  <script src="js/achievements.js"></script>
-  <script src="js/characters.js"></script>
-  <script src="js/game.js"></script>
-  <script src="js/render.js"></script>
-  <script src="js/touch.js"></script>
-  <script src="js/main.js"></script>
+  <script src="js/audio.js?v=BUILD_ID"></script>
+  <script src="js/music.js?v=BUILD_ID"></script>
+  <script src="js/sprites.js?v=BUILD_ID"></script>
+  <script src="js/scenery.js?v=BUILD_ID"></script>
+  <script src="js/level.js?v=BUILD_ID"></script>
+  <script src="js/achievements.js?v=BUILD_ID"></script>
+  <script src="js/characters.js?v=BUILD_ID"></script>
+  <script src="js/tutorial.js?v=BUILD_ID"></script>
+  <script src="js/game.js?v=BUILD_ID"></script>
+  <script src="js/render.js?v=BUILD_ID"></script>
+  <script src="js/touch.js?v=BUILD_ID"></script>
+  <script src="js/gamepad.js?v=BUILD_ID"></script>
+  <script src="js/main.js?v=BUILD_ID"></script>
 </body>
 </html>

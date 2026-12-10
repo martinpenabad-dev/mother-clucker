@@ -48,13 +48,36 @@
     // to a whole-number multiple of that close to the real screen resolution,
     // so every game pixel becomes an even block of screen pixels and text is
     // drawn at full resolution instead of being stretched (blurry) by the browser.
+    //
+    // Quality: 'auto' caps the resolution on phones and steps it down if the
+    // frame rate suffers; 'sharp' always uses full resolution; 'fast' uses 2x.
     let SCALE = 1;
+    let quality = 'auto';
+    let autoCap = 8;
+    const isPhone = typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+    function maxScale() {
+      if (quality === 'fast') return 2;
+      if (quality === 'sharp') return 8;
+      return Math.min(autoCap, isPhone ? 3 : 6);
+    }
+    function setQuality(q) {
+      quality = q === 'sharp' || q === 'fast' ? q : 'auto';
+      autoCap = 8;
+      fitCanvas();
+    }
+    // Called by the main loop with the measured average frame time.
+    function reportFrameTime(ms) {
+      if (quality !== 'auto' || SCALE <= 2 || ms < 24) return false;
+      autoCap = SCALE - 1;
+      fitCanvas();
+      return true;
+    }
     function fitCanvas() {
       if (typeof window === 'undefined' || !canvas.getBoundingClientRect) return;
       const rect = canvas.getBoundingClientRect();
       if (!rect.width) return;
       const dpr = window.devicePixelRatio || 1;
-      const k = Math.max(1, Math.min(8, Math.ceil((rect.width * dpr) / VIEW_W - 0.05)));
+      const k = Math.max(1, Math.min(maxScale(), Math.ceil((rect.width * dpr) / VIEW_W - 0.05)));
       if (k === SCALE && canvas.width === VIEW_W * k) return;
       SCALE = k;
       canvas.width = VIEW_W * k;
@@ -1273,7 +1296,7 @@
         }
       }
 
-      const blinkHide = num(p.invulnTimer, 0) > 0 && num(p.dashTimer, 0) <= 0 && Math.floor(T * 18) % 2 === 0;
+      const blinkHide = num(p.invulnTimer, 0) > 0 && num(p.dashTimer, 0) <= 0 && Math.floor(T * (game.reduceFx ? 5 : 18)) % 2 === 0;
       if (!blinkHide) {
         const flash = num(p.invulnTimer, 0) > 0.95 && num(p.dashTimer, 0) <= 0;
         ctx.drawImage(flash ? flashOf(spr) : spr, dx, dy, dw, dh);
@@ -1773,7 +1796,7 @@
       ctx.drawImage(vignetteFor(fx.vignette), 0, 0);
       ctx.imageSmoothingEnabled = false;
 
-      for (const ex of arr(game.explosions)) {
+      for (const ex of game.reduceFx ? [] : arr(game.explosions)) {
         if (num(ex.size, 0) >= 1.2 && num(ex.life, 0) > num(ex.maxLife, 0) - 0.05) {
           ctx.fillStyle = 'rgba(255, 246, 220, 0.25)';
           ctx.fillRect(0, 0, VIEW_W, VIEW_H);
@@ -1798,7 +1821,7 @@
       drawBanner();
     }
 
-    return { render, icons, sprites, scenery };
+    return { render, icons, sprites, scenery, setQuality, reportFrameTime, getScale: () => SCALE };
   }
 
   global.GameRenderer = { create };

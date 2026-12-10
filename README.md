@@ -4,6 +4,8 @@ A run-and-gun pixel-art platformer in the style of classic arcade shooters. You 
 
 Plain HTML, CSS and JavaScript. No build step, no dependencies.
 
+**Play it:** <https://martinpenabad-dev.github.io/mother-clucker/>
+
 ## Running the game
 
 ### Option 1: open the file
@@ -22,8 +24,10 @@ npx serve .
 
 Then open <http://localhost:8000> (or the URL `npx serve` prints).
 
-### Publishing it on your website
-There's no build step: upload the whole folder (`index.html`, `style.css` and `js/`) to any static host or a folder on your site, e.g. `yoursite.com/mother-clucker/`. GitHub Pages, Netlify and Cloudflare Pages all work. The `tests/` folder and `README.md` are optional. Paths are relative, so it works from a subfolder too.
+### Publishing
+The game is deployed to GitHub Pages automatically by GitHub Actions (see **CI/CD** below). To host it somewhere else, upload `index.html`, `style.css`, `sw.js`, `manifest.webmanifest`, `js/` and `icons/` to any static host. Paths are relative, so a subfolder works too. Replace `BUILD_ID` in `index.html` and `sw.js` with a new value on each release so browsers fetch the new files.
+
+**Install it like an app:** on a phone, use the browser's *Add to Home Screen*. It then opens fullscreen in landscape and works offline. This is also the only way to get fullscreen on iPhone.
 
 Sound and music start after your first click or key press (browsers block audio until then). Press **M** to mute sound effects and **N** to mute music.
 
@@ -49,9 +53,18 @@ The soundtrack is a mission mixtape of seven original songs, synthesized live. M
 | Restart run | `R` |
 | Mute sound effects / music | `M` / `N` |
 
+**Gamepads:** plug in any standard controller. Use the stick or d-pad to move, **A** to jump, **X** / **RB** / **RT** to shoot, **B** to peck, **Y** to kick, **LB** / **LT** to dash, **Start** to pause and **Back** for the shop. In menus, **A** confirms and **B** goes back.
+
+**Settings** (from the title screen): music and sound on/off, volume sliders, graphics quality, *Reduce Flashing* and touch controls.
+- **Graphics quality:** *Auto* lowers the resolution on slow devices, *Sharp* always uses full resolution and *Fast* is for old phones.
+- **Reduce Flashing:** turns off full-screen flashes and calms the screen shake. It switches on automatically if your system asks for reduced motion.
+- You can also replay the tutorial or reset progress.
+
 **Phones and tablets:** on-screen controls appear automatically on touch screens. Left thumb: slide on the pad to run, pull down to drop through platforms or ground-pound. Right thumb: JUMP, FIRE (hold for the heavy machine gun), DASH, PECK and KICK. The buttons below the game pause and go fullscreen. Play in landscape. Use the **TOUCH: AUTO / ON / OFF** button on the title screen or pause menu to force them on or off (for example on a touchscreen laptop).
 
 ## How to play
+
+Your first mission walks you through the basics with a few hints.
 
 - **Seeds** are the currency. Spend them at the Supply Depot on permanent **skills** (Glide, Peck, Kick, Dash, Double Flap, Ground Pound) or on **supplies** (armor plates, rations, heart containers).
 - **Mystery boxes** (`?`) open when you hit them from below, shoot them, or attack them. They drop armor, hearts, a heavy machine gun, spread shot, a shield or a seed magnet.
@@ -77,11 +90,18 @@ The soundtrack is a mission mixtape of seven original songs, synthesized live. M
 
 ## Development
 
-Requires [Node.js](https://nodejs.org/) 18+ (only for running the tests).
+Requires [Node.js](https://nodejs.org/) 20+ (only for running the tests).
 
 ```bash
-node --test tests/level.test.js tests/game.test.js tests/music.test.js
+npm test
 ```
+
+### CI/CD
+`.github/workflows/ci.yml` runs on GitHub Actions:
+- **On every pull request and push:** runs the tests, plus a larger level-generator fuzz run.
+- **On a push to `main` that passes the tests:** stamps a build id into the page (cache busting) and deploys to GitHub Pages.
+
+The `main` branch requires the **test** check to pass before a pull request can merge.
 
 ### Project layout
 
@@ -95,7 +115,11 @@ node --test tests/level.test.js tests/game.test.js tests/music.test.js
 | `js/scenery.js` | Pre-rendered backgrounds, tiles and props |
 | `js/audio.js` | Synthesized sound effects (Web Audio) |
 | `js/music.js` | Adaptive soundtrack, synthesized live: title, depot, boss and a seven-song mission playlist plus jingles; gets more intense in combat |
-| `js/main.js` | Browser bootstrap: input, HUD, shop, game loop |
+| `js/main.js` | Browser bootstrap: input, HUD, shop, menus, settings, crash screen, game loop |
+| `js/tutorial.js` | First-mission hints |
+| `js/gamepad.js` | Controller support (turns buttons into key presses) |
+| `sw.js`, `manifest.webmanifest`, `icons/` | Installable app and offline play |
+| `.github/workflows/ci.yml` | Tests and deployment |
 | `js/characters.js` | The playable chickens and their stats |
 | `js/achievements.js` | Achievement list and lifetime stat tracker (saved in localStorage) |
 | `js/touch.js` | On-screen touch controls (turned into the same key events the keyboard sends) |

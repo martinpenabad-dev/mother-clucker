@@ -1786,3 +1786,114 @@ body.touch .title-overlay .controls-grid {
     line-height: 1.3;
   }
 }
+
+/* ---------------------------------------------------------- settings extras */
+.settings-list .wide {
+  grid-column: 1 / -1;
+}
+
+.setting-slider {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 10px;
+  background: rgba(14, 11, 20, 0.6);
+  border: 2px solid var(--ink);
+  font-family: var(--arcade);
+  font-size: 14px;
+  letter-spacing: 1px;
+  color: var(--gold-hi);
+}
+
+.setting-slider input[type='range'] {
+  width: 100%;
+  accent-color: var(--gold);
+  cursor: pointer;
+}
+
+/* ---------------------------------------------------------- credits */
+.credits-modal {
+  max-width: 520px;
+  text-align: center;
+  gap: 6px;
+  font-family: Verdana, Tahoma, sans-serif;
+  font-size: 14px;
+}
+
+.credits-big {
+  font-family: var(--arcade);
+  font-size: 30px;
+  color: var(--gold);
+  text-shadow: 3px 3px 0 var(--ink);
+}
+
+.credits-links a {
+  color: #7fd8ff;
+}
+
+.credits-version {
+  color: #b9ae98;
+  font-size: 12px;
+  margin-bottom: 8px;
+}
+
+/* ---------------------------------------------------------- crash screen */
+#crash-screen {
+  z-index: 100;
+}
+
+.crash-modal {
+  max-width: 480px;
+  text-align: center;
+  gap: 8px;
+  font-family: Verdana, Tahoma, sans-serif;
+  font-size: 14px;
+}
+
+.crash-detail {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: #ff9b8f;
+  word-break: break-word;
+}
+
+/* ---------------------------------------------------------- tutorial */
+.tutorial-hint {
+  position: absolute;
+  left: 50%;
+  top: 22%;
+  transform: translateX(-50%);
+  max-width: 70%;
+  padding: 8px 16px;
+  background: rgba(14, 11, 20, 0.86);
+  border: 3px solid var(--ink);
+  box-shadow: inset 0 0 0 2px var(--gold), 0 4px 0 var(--ink);
+  font-family: Verdana, Tahoma, sans-serif;
+  font-weight: bold;
+  font-size: 16px;
+  line-height: 1.35;
+  color: #fff;
+  text-align: center;
+  z-index: 30;
+  pointer-events: none;
+}
+
+.tutorial-hint.pop {
+  animation: hint-pop 0.35s ease-out;
+}
+
+@keyframes hint-pop {
+  0% { opacity: 0; transform: translate(-50%, 8px); }
+  100% { opacity: 1; transform: translate(-50%, 0); }
+}
+
+@media (max-height: 500px) {
+  .tutorial-hint {
+    top: 18%;
+    font-size: 13px;
+    max-width: 62%;
+  }
+  .setting-slider {
+    font-size: 12px;
+  }
+}

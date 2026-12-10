@@ -516,6 +516,7 @@
     }
 
     triggerShake(mag = 2.5, duration = 0.14) {
+      if (this.reduceFx) mag *= 0.25; // accessibility setting: calmer screen
       this.shakeMag = Math.max(this.shakeMag, mag);
       this.shakeTimer = Math.max(this.shakeTimer, duration);
     }

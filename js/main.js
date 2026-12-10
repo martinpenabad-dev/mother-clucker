@@ -64,9 +64,33 @@
     }
   }
 
+  // Friendly crash screen instead of a frozen canvas.
+  let crashed = false;
+  function showCrash(err) {
+    if (crashed) return;
+    crashed = true;
+    try {
+      console.error(err);
+      const g = global.__cluckGame;
+      if (g && g.achievements) g.achievements.flush();
+      const screen = document.getElementById('crash-screen');
+      const detail = document.getElementById('crash-detail');
+      if (detail) detail.textContent = String((err && (err.message || err)) || 'Unknown error').slice(0, 160);
+      if (screen) screen.classList.remove('hidden');
+    } catch (e) {
+      /* nothing more we can do */
+    }
+  }
+  if (typeof window !== 'undefined') {
+    window.addEventListener('error', (e) => showCrash(e.error || e.message));
+    window.addEventListener('unhandledrejection', (e) => showCrash(e.reason));
+  }
+
   function init() {
     const canvas = document.getElementById('game');
     if (!canvas) return;
+    const reloadBtn = document.getElementById('btn-crash-reload');
+    if (reloadBtn) reloadBtn.addEventListener('click', () => window.location.reload());
 
     const GL = global.GameLevel;
     const { ChickenGame } = global.ChickenGameEngine;
@@ -359,6 +383,7 @@
       endScreen.classList.add('hidden');
       shopScreen.classList.add('hidden');
       game.reset();
+      if (tutorial) tutorial.begin(game);
       lastScore = -1;
       updateHUD();
     }
@@ -437,6 +462,7 @@
       game.state = 'playing';
       game.time = 0; // the title screen's attract mode ran the clock
       game.updateCamera(true);
+      if (tutorial) tutorial.begin(game);
       updateHUD();
     }
 
@@ -482,6 +508,7 @@
     const touch = global.GameTouch ? global.GameTouch.init() : null;
 
     game = new ChickenGame({ sfx, onUIUpdate: updateHUD, onEnd: showEndScreen, storage });
+    global.__cluckGame = game;
 
     // ---------------------------------------------------------------- achievements
     const toastQueue = [];
@@ -729,6 +756,109 @@
       confirmChar();
     });
 
+    // ---------------------------------------------------------------- settings
+    // Volume, graphics quality and reduced flashing, saved together.
+    const SETTINGS_KEY = 'cluckdash-settings';
+    const settings = { musicVol: 100, sfxVol: 100, quality: 'auto', reduceFx: false };
+    try {
+      Object.assign(settings, JSON.parse((storage && storage.getItem(SETTINGS_KEY)) || '{}'));
+    } catch (e) {
+      /* corrupt settings: defaults */
+    }
+    // Follow the system "reduce motion" setting until the player picks for themselves.
+    if (!settings.reduceFxSet && window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      settings.reduceFx = true;
+    }
+    function saveSettings() {
+      try {
+        if (storage) storage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+      } catch (e) {
+        /* storage full or blocked */
+      }
+    }
+    const QUALITY_ORDER = ['auto', 'sharp', 'fast'];
+    function applySettings() {
+      if (music && music.setVolume) music.setVolume(settings.musicVol / 100);
+      if (sfx.setVolume) sfx.setVolume(settings.sfxVol / 100);
+      if (renderer && renderer.setQuality) renderer.setQuality(settings.quality);
+      game.reduceFx = !!settings.reduceFx;
+      $('vol-music').value = settings.musicVol;
+      $('vol-sfx').value = settings.sfxVol;
+      $('btn-set-quality').textContent = `GRAPHICS: ${settings.quality.toUpperCase()}`;
+      $('btn-set-reducefx').textContent = `REDUCE FLASHING: ${settings.reduceFx ? 'ON' : 'OFF'}`;
+    }
+    $('vol-music').addEventListener('input', (e) => {
+      settings.musicVol = Number(e.target.value);
+      applySettings();
+      saveSettings();
+    });
+    $('vol-sfx').addEventListener('input', (e) => {
+      settings.sfxVol = Number(e.target.value);
+      applySettings();
+      saveSettings();
+    });
+    $('vol-sfx').addEventListener('change', () => {
+      if (typeof sfx.seed === 'function') sfx.seed(); // preview the new level
+    });
+    $('btn-set-quality').addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      settings.quality = QUALITY_ORDER[(QUALITY_ORDER.indexOf(settings.quality) + 1) % QUALITY_ORDER.length];
+      applySettings();
+      saveSettings();
+    });
+    $('btn-set-reducefx').addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      settings.reduceFx = !settings.reduceFx;
+      settings.reduceFxSet = true;
+      applySettings();
+      saveSettings();
+    });
+    applySettings();
+
+    // ---------------------------------------------------------------- tutorial
+    const tutorial = global.GameTutorial ? new global.GameTutorial.Tutorial(storage) : null;
+    const tutorialHint = $('tutorial-hint');
+    let lastHint = null;
+    let inputDevice = 'keys';
+    window.addEventListener('keydown', (e) => {
+      if (e.isTrusted) inputDevice = 'keys';
+    });
+    window.addEventListener('touchstart', () => (inputDevice = 'touch'), { passive: true });
+    function updateTutorial(dt) {
+      const device = document.body.classList.contains('touch') && inputDevice !== 'pad' ? 'touch' : inputDevice;
+      const hint = tutorial ? tutorial.update(game, dt, device) : null;
+      const text = hint ? hint.text : null;
+      if (text === lastHint) return;
+      lastHint = text;
+      tutorialHint.classList.toggle('hidden', !text);
+      if (text) {
+        tutorialHint.textContent = text;
+        tutorialHint.classList.remove('pop');
+        void tutorialHint.offsetWidth;
+        tutorialHint.classList.add('pop');
+      }
+    }
+    $('btn-set-tutorial').addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      if (!tutorial) return;
+      tutorial.reset();
+      e.currentTarget.textContent = 'TUTORIAL ON NEXT RUN';
+      setTimeout(() => (e.currentTarget.textContent = 'REPLAY TUTORIAL'), 1800);
+    });
+
+    // ---------------------------------------------------------------- gamepad
+    const pad = global.GamePad
+      ? global.GamePad.create((type, code) => {
+          inputDevice = 'pad';
+          window.dispatchEvent(new KeyboardEvent(type, { code, bubbles: true }));
+        })
+      : null;
+
+    // ---------------------------------------------------------------- credits
+    const buildMeta = document.querySelector('meta[name="build"]');
+    const buildId = buildMeta ? buildMeta.content : 'dev';
+    $('build-version').textContent = buildId === 'BUILD_ID' ? 'dev' : buildId;
+
     // ---------------------------------------------------------------- main menu
     const menuItems = Array.from(document.querySelectorAll('#main-menu .menu-item'));
     let menuIndex = 0;
@@ -742,6 +872,7 @@
       else if (what === 'achievements') openAchievements(titleScreen);
       else if (what === 'records') openRecords(titleScreen);
       else if (what === 'howto') openPanel($('howto-screen'), titleScreen);
+      else if (what === 'credits') openPanel($('credits-screen'), titleScreen);
       else if (what === 'settings') {
         syncPauseButtons();
         syncTouchButtons();
@@ -905,9 +1036,35 @@
 
     // ---------------------------------------------------------------- loop
     let lastTime = performance.now();
+    // Average frame time over ~2s; lets the renderer step down on slow devices.
+    let perfSum = 0;
+    let perfFrames = 0;
+    function trackPerformance(ms) {
+      if (game.state !== 'playing' || document.hidden || ms > 250) return;
+      perfSum += ms;
+      perfFrames++;
+      if (perfFrames < 120) return;
+      if (renderer && renderer.reportFrameTime) renderer.reportFrameTime(perfSum / perfFrames);
+      perfSum = 0;
+      perfFrames = 0;
+    }
+
     function frame(now) {
+      if (crashed) return;
+      try {
+        step(now);
+      } catch (err) {
+        showCrash(err);
+        return;
+      }
+      requestAnimationFrame(frame);
+    }
+
+    function step(now) {
       const dt = Math.max(0, (now - lastTime) / 1000);
+      trackPerformance(now - lastTime);
       lastTime = now;
+      if (pad) pad.poll(game.state);
 
       const input = {
         left: anyDown(['ArrowLeft', 'KeyA']),
@@ -932,18 +1089,12 @@
         if (game.camera.x > maxX) game.camera.x = 0;
       }
       game.update(dt, input);
-      if (renderer) {
-        try {
-          renderer.render(game);
-        } catch (err) {
-          console.error(err);
-        }
-      }
+      if (renderer) renderer.render(game);
       if (music) music.update(game);
       updateDynamicHUD();
+      updateTutorial(dt);
       contextPrompt.classList.toggle('hidden', !(game.state === 'playing' && game.nearCoop));
       if (touch) touch.sync(game);
-      requestAnimationFrame(frame);
     }
     requestAnimationFrame(frame);
   }
@@ -951,5 +1102,9 @@
   if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     if (document.readyState === 'loading') window.addEventListener('DOMContentLoaded', init);
     else init();
+    // Offline play and "Add to Home Screen" (only over https or localhost).
+    if ('serviceWorker' in navigator && /^https:|^http:\/\/localhost/.test(location.href)) {
+      window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+    }
   }
 })(typeof window !== 'undefined' ? window : globalThis);

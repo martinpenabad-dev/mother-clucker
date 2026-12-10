@@ -602,6 +602,15 @@
       }
     }
 
+    // Settings slider: 0..1 (the mix tops out at 0.5 master gain).
+    setVolume(v) {
+      this.volume = 0.5 * Math.max(0, Math.min(1, Number(v) || 0));
+      if (!this.ctx || this.muted) return;
+      const t = this.ctx.currentTime;
+      this.master.gain.cancelScheduledValues(t);
+      this.master.gain.setTargetAtTime(this.volume * (this.ducked ? 0.25 : 1), t, 0.05);
+    }
+
     // Pause: drop the music to a muffled murmur instead of stopping it.
     setDucked(ducked) {
       if (!this.ctx || ducked === this.ducked) return;

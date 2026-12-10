@@ -5,6 +5,11 @@
     constructor() {
       this.ctx = null;
       this.muted = false;
+      this.volume = 1; // 0..1, from the settings slider
+    }
+
+    setVolume(v) {
+      this.volume = Math.max(0, Math.min(1, Number(v) || 0));
     }
 
     ensureContext() {
@@ -39,8 +44,8 @@
         osc.frequency.exponentialRampToValueAtTime(Math.max(20, freqEnd), now + duration);
       }
 
-      gain.gain.setValueAtTime(volume, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+      gain.gain.setValueAtTime(Math.max(0.0002, volume * this.volume), now);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
 
       osc.connect(gain);
       gain.connect(ctx.destination);
@@ -65,8 +70,8 @@
       filter.type = filterType;
       filter.frequency.setValueAtTime(filterFreq, now);
       const gain = ctx.createGain();
-      gain.gain.setValueAtTime(volume, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+      gain.gain.setValueAtTime(Math.max(0.0002, volume * this.volume), now);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
       src.connect(filter);
       filter.connect(gain);
       gain.connect(ctx.destination);

@@ -1,0 +1,12 @@
+{
+  "name": "mother-clucker",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A pixel-art chicken run-and-gun platformer in plain HTML, CSS and JavaScript.",
+  "scripts": {
+    "test": "node --test tests/level.test.js tests/game.test.js tests/music.test.js tests/systems.test.js"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
