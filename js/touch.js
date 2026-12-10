@@ -171,6 +171,23 @@
     pad.addEventListener('pointercancel', padEnd);
     pad.addEventListener('lostpointercapture', padEnd);
 
+    // iPhone Safari ignores user-scalable=no: block double-tap and pinch zoom
+    // anywhere on the page (sides included). Buttons and sliders still work.
+    let lastTouchEnd = 0;
+    doc.addEventListener(
+      'touchend',
+      (e) => {
+        const now = Date.now();
+        const t = e.target;
+        const interactive = t && t.closest && t.closest('button, input, label, a, select');
+        if (now - lastTouchEnd < 350 && !interactive) e.preventDefault();
+        lastTouchEnd = now;
+      },
+      { passive: false }
+    );
+    doc.addEventListener('dblclick', (e) => e.preventDefault(), { passive: false });
+    for (const g of ['gesturestart', 'gesturechange']) doc.addEventListener(g, (e) => e.preventDefault(), { passive: false });
+
     // No long-press menus, text selection or pinch zoom on the controls.
     root.addEventListener('contextmenu', (e) => e.preventDefault());
 

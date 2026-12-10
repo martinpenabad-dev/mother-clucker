@@ -42,6 +42,9 @@ html, body {
   display: flex;
   align-items: center;
   justify-content: center;
+  /* No double-tap zoom anywhere (iPhone Safari ignores user-scalable=no). */
+  touch-action: manipulation;
+  -webkit-text-size-adjust: 100%;
 }
 
 #game-wrapper {
