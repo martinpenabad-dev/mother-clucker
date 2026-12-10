@@ -48,6 +48,9 @@ html, body {
   position: relative;
   width: min(100vw, 177.78vh);
   height: min(100vh, 56.25vw);
+  /* Phones: use the *visible* height (iPhone Safari's 100vh hides under its toolbar). */
+  width: min(100vw, 177.78dvh);
+  height: min(100dvh, 56.25vw);
   background: #1d1821;
   box-shadow: 0 0 0 4px var(--gun), 0 0 0 7px var(--ink), 0 24px 70px rgba(0, 0, 0, 0.85);
 }
@@ -430,6 +433,9 @@ canvas#game {
 .overlay {
   position: absolute;
   inset: 0;
+  touch-action: pan-y;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   background:
     repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.18) 0 2px, transparent 2px 4px),
     rgba(12, 10, 14, 0.72);
@@ -1895,5 +1901,64 @@ body.touch .title-overlay .controls-grid {
   }
   .setting-slider {
     font-size: 12px;
+  }
+}
+
+/* ---------------------------------------------------------- phone fixes */
+/* Shop close button that is always visible in the header. */
+.shop-close {
+  order: 3;
+  flex-shrink: 0;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  font-size: 22px;
+  line-height: 1;
+}
+
+/* Keep menus clear of the iPhone notch and home bar. */
+.overlay {
+  padding-left: max(10px, env(safe-area-inset-left));
+  padding-right: max(10px, env(safe-area-inset-right));
+  padding-bottom: max(10px, env(safe-area-inset-bottom));
+}
+
+@media (max-height: 500px) {
+  .shop-close {
+    width: 52px;
+    height: 52px;
+    font-size: 28px;
+  }
+  /* Character select: compact cards so the whole roster fits a phone screen. */
+  .char-modal {
+    zoom: 0.46;
+  }
+  .char-tag,
+  .char-bars {
+    display: none;
+  }
+  .char-pic {
+    height: 70px;
+  }
+  .char-pic img {
+    width: 64px;
+    height: 64px;
+  }
+  .char-card {
+    padding: 6px 10px;
+  }
+  .char-traits,
+  .char-tag {
+    font-size: 21px;
+    line-height: 1.25;
+  }
+  .char-name {
+    font-size: 34px;
+  }
+}
+
+@media (max-height: 360px) {
+  .char-modal {
+    zoom: 0.4;
   }
 }
