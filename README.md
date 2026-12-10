@@ -27,6 +27,8 @@ There's no build step: upload the whole folder (`index.html`, `style.css` and `j
 
 Sound and music start after your first click or key press (browsers block audio until then). Press **M** to mute sound effects and **N** to mute music.
 
+The soundtrack is a mission mixtape of seven original songs, synthesized live. Mission 1 always opens on the anthem, *Sandstorm Offensive*. After that, each run shuffles the rest, and every song plays once before any repeats. The mixtape includes a training-montage brass anthem (*Underdog Anthem*), a mountain-rescue epic with timpani (*Summit Fever*), a 5/4 spy caper (*Impossible Odds*) and an 80s synth action theme (*Neon Commando*). The song title pops up in the corner when it starts.
+
 ## Controls
 
 | Action | Keys |
@@ -88,7 +90,7 @@ node --test tests/level.test.js tests/game.test.js tests/music.test.js
 | `js/sprites.js` | Pixel-art sprites defined as character grids |
 | `js/scenery.js` | Pre-rendered backgrounds, tiles and props |
 | `js/audio.js` | Synthesized sound effects (Web Audio) |
-| `js/music.js` | Adaptive soundtrack, synthesized live: title, depot and three mission themes plus jingles; gets more intense in combat |
+| `js/music.js` | Adaptive soundtrack, synthesized live: title, depot, boss and a seven-song mission playlist plus jingles; gets more intense in combat |
 | `js/main.js` | Browser bootstrap: input, HUD, shop, game loop |
 | `js/achievements.js` | Achievement list and lifetime stat tracker (saved in localStorage) |
 | `js/touch.js` | On-screen touch controls (turned into the same key events the keyboard sends) |

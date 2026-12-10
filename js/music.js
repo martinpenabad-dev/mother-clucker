@@ -190,6 +190,147 @@
       arp: false,
     },
 
+    // ---------------------------------------------------- the mission mixtape
+    // Original tunes written in the spirit of classic action-movie scores.
+
+    // Underdog training-montage anthem: bright brass, major key, marching beat.
+    underdog: {
+      title: 'Underdog Anthem',
+      key: 50, // D major
+      tempo: 116,
+      chords: [
+        chord(0, false), chord(5, false), chord(7, false), chord(0, false),
+        chord(9, true), chord(5, false), chord(10, false), chord(7, false),
+      ],
+      bass: [0, null, 12, null, 0, null, 12, null, 0, null, 12, null, 0, null, 7, null],
+      drums: {
+        low: { kick: 'x.......x.......', snare: '....x.......x...', hat: '..x...x...x...x.' },
+        high: { kick: 'x...x...x...x...', snare: '....x.......x...', hat: 'x.xxx.xxx.xxx.xx' },
+        fill: '....x...xxxxxxxx',
+      },
+      stabs: { verse: [0], chorus: [0, 6, 8] },
+      stabChord: 'triad', // full major brass hits instead of power chords
+      lead: [
+        [[0, 7, 4], [4, 12, 6], [10, 11, 1], [11, 12, 1], [12, 14, 4]],
+        [[0, 16, 8], [8, 14, 2], [10, 12, 2], [12, 9, 4]],
+        [[0, 11, 4], [4, 14, 4], [8, 19, 6], [14, 17, 2]],
+        [[0, 16, 12], [12, 12, 2], [14, 14, 2]],
+        [[0, 16, 4], [4, 21, 6], [10, 19, 2], [12, 16, 4]],
+        [[0, 17, 6], [6, 16, 2], [8, 12, 4], [12, 9, 4]],
+        [[0, 14, 4], [4, 17, 4], [8, 22, 8]],
+        [[0, 19, 6], [6, 21, 2], [8, 23, 8]],
+      ],
+      leadOctave: 12,
+      pad: true,
+      arp: true,
+    },
+
+    // Mountain-rescue epic: slow, huge and sweeping, with timpani.
+    summit: {
+      title: 'Summit Fever',
+      key: 43, // G minor
+      tempo: 92,
+      chords: [
+        chord(0, true), chord(8, false), chord(3, false), chord(10, false),
+        chord(0, true), chord(5, true), chord(8, false), chord(7, false),
+      ],
+      bass: [0, null, null, null, null, null, null, null, 12, null, null, null, 7, null, null, null],
+      drums: {
+        low: { kick: 'x.........x.....', snare: '................', hat: '................', timp: 'x.......x...x.x.' },
+        high: { kick: 'x.....x...x.....', snare: '........x.......', hat: '..x...x...x...x.', timp: 'x..x..x.x...xxxx' },
+        fill: '........x...xxxx',
+      },
+      stabs: { verse: [], chorus: [0, 8] },
+      stabChord: 'triad',
+      lead: [
+        [[0, 7, 6], [6, 12, 2], [8, 15, 8]],
+        [[0, 12, 8], [8, 15, 4], [12, 20, 4]],
+        [[0, 19, 12], [12, 17, 2], [14, 15, 2]],
+        [[0, 17, 8], [8, 14, 4], [12, 10, 4]],
+        [[0, 12, 4], [4, 19, 8], [12, 24, 4]],
+        [[0, 24, 6], [6, 20, 2], [8, 17, 8]],
+        [[0, 15, 4], [4, 20, 4], [8, 24, 6], [14, 22, 2]],
+        [[0, 23, 8], [8, 26, 4], [12, 19, 4]],
+      ],
+      leadOctave: 12,
+      pad: true,
+      arp: false,
+    },
+
+    // Spy caper in 5/4: a sneaky 2+3+2+3 pulse and a low creeping motif.
+    impossible: {
+      title: 'Impossible Odds',
+      key: 49, // C# minor
+      tempo: 150,
+      barSteps: 20, // five beats to the bar
+      chords: [
+        chord(0, true), chord(0, true), chord(1, false), chord(0, true),
+        chord(8, false), chord(7, false), chord(0, true), chord(7, false),
+      ],
+      bass: [0, null, 0, null, 10, null, null, null, 12, null, 0, null, 0, null, 7, null, null, null, 5, null],
+      drums: {
+        low: { kick: 'x.........x.........', snare: '....x.........x.....', hat: 'x.x.x.x.x.x.x.x.x.x.' },
+        high: { kick: 'x...x.....x...x.....', snare: '......x.........x...', hat: 'xxxxxxxxxxxxxxxxxxxx' },
+        fill: '......x...x.x.xxxxxx',
+      },
+      stabs: { verse: [], chorus: [0, 4, 10, 14] },
+      verseLead: [
+        [[0, 0, 2], [4, 3, 2], [10, 7, 4]],
+        [[0, 8, 2], [4, 7, 6]],
+        [[0, 1, 2], [4, 5, 2], [10, 8, 4]],
+        [[0, 7, 2], [4, 6, 2], [10, 7, 6]],
+        [[0, 8, 2], [4, 12, 2], [10, 15, 4]],
+        [[0, 14, 2], [4, 11, 6]],
+        [[0, 12, 2], [4, 10, 2], [10, 7, 4]],
+        [[0, 11, 2], [4, 7, 2], [10, 2, 6]],
+      ],
+      lead: [
+        [[0, 12, 3], [3, 12, 1], [4, 15, 6], [10, 14, 4], [14, 10, 6]],
+        [[0, 12, 4], [4, 7, 6], [10, 8, 4], [14, 11, 6]],
+        [[0, 13, 10], [10, 12, 4], [14, 8, 6]],
+        [[0, 7, 4], [4, 12, 6], [10, 15, 10]],
+        [[0, 20, 6], [6, 19, 4], [10, 15, 4], [14, 12, 6]],
+        [[0, 19, 4], [4, 23, 6], [10, 19, 4], [14, 14, 6]],
+        [[0, 24, 6], [6, 22, 4], [10, 19, 4], [14, 15, 6]],
+        [[0, 14, 4], [4, 11, 6], [10, 7, 10]],
+      ],
+      leadOctave: 12,
+      pad: true,
+      arp: true,
+    },
+
+    // 80s action-movie synth: pumping octave bass and a big neon hook.
+    neon: {
+      title: 'Neon Commando',
+      key: 47, // B minor
+      tempo: 132,
+      chords: [
+        chord(0, true), chord(10, false), chord(8, false), chord(10, false),
+        chord(0, true), chord(10, false), chord(8, false), chord(7, false),
+      ],
+      bass: [0, null, 12, null, 0, null, 12, null, 0, null, 12, null, 0, null, 12, 12],
+      drums: {
+        low: { kick: 'x.......x.......', snare: '....x.......x...', hat: '..x...x...x...x.' },
+        high: { kick: 'x...x...x...x...', snare: '....x.......x..x', hat: 'x.xxx.xxx.xxx.xx' },
+        fill: '....x...x.x.xxxx',
+      },
+      stabs: { verse: [], chorus: [0, 6, 12] },
+      lead: [
+        [[0, 12, 6], [6, 15, 6], [12, 19, 4]],
+        [[0, 17, 6], [6, 14, 6], [12, 10, 4]],
+        [[0, 15, 6], [6, 12, 6], [12, 8, 2], [14, 10, 2]],
+        [[0, 14, 12], [12, 17, 4]],
+        [[0, 19, 6], [6, 22, 6], [12, 24, 4]],
+        [[0, 22, 6], [6, 19, 6], [12, 17, 4]],
+        [[0, 20, 4], [4, 19, 4], [8, 15, 4], [12, 12, 4]],
+        [[0, 14, 6], [6, 11, 6], [12, 7, 4]],
+      ],
+      leadOctave: 12,
+      pad: false,
+      arp: true,
+      arpEvery: 1, // 16th-note sequencer arp
+    },
+
     // ---------------------------------------------------------- jingles
     // events: [step, instrument, note(s), lengthInSteps]
     start: {
@@ -240,16 +381,39 @@
   const midiToFreq = (n) => 440 * Math.pow(2, (n - 69) / 12);
 
   const MISSION_THEMES = ['desert', 'dusk', 'night'];
+  // Every loop track a mission can play. Mission 1 always opens on the anthem.
+  const PLAYLIST = ['desert', 'dusk', 'night', 'underdog', 'summit', 'impossible', 'neon'];
+
+  // The mission's song (pure; exported for tests): each run shuffles the playlist,
+  // so every song plays once before any repeats and none plays twice in a row.
+  function missionTrackFor(runSeed, stage) {
+    if (!(stage > 1)) return 'desert';
+    const rest = PLAYLIST.filter((n) => n !== 'desert');
+    let h = ((runSeed >>> 0) ^ 0x5bd1e995) >>> 0;
+    const rand = () => {
+      h = (h + 0x6d2b79f5) >>> 0;
+      let x = Math.imul(h ^ (h >>> 15), 1 | h);
+      x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x;
+      return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
+    };
+    for (let i = rest.length - 1; i > 0; i--) {
+      const j = Math.floor(rand() * (i + 1));
+      [rest[i], rest[j]] = [rest[j], rest[i]];
+    }
+    const order = rest.concat('desert');
+    return order[(stage - 2) % order.length];
+  }
 
   // Decide which track fits the current game state (pure; exported for tests).
   // Paused keeps whatever the mission is playing (the engine ducks it instead).
-  function pickTrack(state, theme, bossActive = false) {
+  function pickTrack(state, theme, bossActive = false, missionTrack = null) {
     if (state === 'title') return 'title';
     if (state === 'shop') return 'depot';
     if (state === 'won') return 'win';
     if (state === 'lost') return 'gameover';
     if (state === 'playing' || state === 'paused') {
       if (bossActive) return 'boss';
+      if (PLAYLIST.includes(missionTrack)) return missionTrack;
       return MISSION_THEMES.includes(theme) ? theme : 'desert';
     }
     return null;
@@ -400,7 +564,8 @@
       this.intensity += (target - this.intensity) * Math.min(1, dt * rate);
 
       const theme = game.level && game.level.theme;
-      const want = pickTrack(game.state, theme, bossIsActive(game));
+      const song = game.runSeed !== undefined ? missionTrackFor(game.runSeed, game.stage) : null;
+      const want = pickTrack(game.state, theme, bossIsActive(game), song);
       const stageKey = `${game.runSeed}:${game.stage}`;
       const inMission = game.state === 'playing' || game.state === 'paused';
       if (want !== this.wanted || (inMission && stageKey !== this.stageKey)) {
@@ -468,6 +633,7 @@
 
       this.trackName = name;
       this.track = track;
+      if (!track.oneShot && this.onTrack) this.onTrack(name, track.title);
       this.followUp = followUp;
       this.step = 0;
       this.section = 'verse';
@@ -510,8 +676,9 @@
         return;
       }
 
-      const s = step % STEPS_PER_BAR;
-      const bar = Math.floor(step / STEPS_PER_BAR);
+      const barSteps = track.barSteps || STEPS_PER_BAR;
+      const s = step % barSteps;
+      const bar = Math.floor(step / barSteps);
       const bars = track.chords.length;
       const loopBar = bar % bars;
       if (s === 0) this.chooseSection(bar, loopBar);
@@ -525,23 +692,33 @@
       if (dr.kick[s] === 'x') this.kick(t);
       if (snarePat[s] === 'x') this.snare(t, high && loopBar === bars - 1 && s >= 8 ? 0.35 + (s - 8) * 0.06 : 0.6);
       if (dr.hat[s] === 'x') this.hat(t, s % 4 === 2 ? 0.07 : 0.045);
+      if (dr.timp && dr.timp[s] === 'x') this.timpani(track.key - 12 + ch.root, t, s === 0 ? 1 : 0.7);
       if (high && s === 0 && loopBar === 0) this.crash(t);
 
       const b = track.bass[s];
       if (b !== null && b !== undefined) this.bass(track.key - 12 + ch.root + b, t, sd * 0.85);
 
       const stabs = high ? track.stabs.chorus : track.stabs.verse;
-      if (stabs.includes(s)) this.stab(track.key + ch.root, t, sd * 1.6);
-
       const third = ch.minor ? 3 : 4;
-      if (s === 0 && (track.pad || !high)) {
-        this.pad([0, third, 7].map((n) => track.key + ch.root + n), t, sd * STEPS_PER_BAR, high ? 0.6 : 1);
+      if (stabs.includes(s)) {
+        this.stab(track.key + ch.root, t, sd * 1.6, track.stabChord === 'triad' ? [0, third, 7, 12] : undefined);
       }
 
-      if (track.arp && !high && s % 2 === 0) {
+      if (s === 0 && (track.pad || !high)) {
+        this.pad([0, third, 7].map((n) => track.key + ch.root + n), t, sd * barSteps, high ? 0.6 : 1);
+      }
+
+      const every = track.arpEvery || 2;
+      if (track.arp && !high && s % every === 0) {
         const tones = [0, third, 7, 12, 7, third];
-        const n = tones[(s / 2) % tones.length];
-        this.arp(track.key + 12 + ch.root + n, t, sd * 1.5);
+        const n = tones[(s / every) % tones.length];
+        this.arp(track.key + 12 + ch.root + n, t, sd * (every === 1 ? 0.9 : 1.5));
+      }
+
+      if (!high && track.verseLead) {
+        for (const ev of track.verseLead[loopBar]) {
+          if (ev[0] === s) this.lead(track.key + 12 + ev[1], t, ev[2] * sd, 0.6);
+        }
       }
 
       if (high && track.lead) {
@@ -690,7 +867,7 @@
     }
 
     // Brassy lead: detuned saws through a filter that "blows open" on attack, with delayed vibrato.
-    lead(note, t, dur) {
+    lead(note, t, dur, level = 1) {
       const ctx = this.ctx;
       const f = midiToFreq(note);
       const lp = ctx.createBiquadFilter();
@@ -699,7 +876,7 @@
       lp.frequency.setValueAtTime(500, t);
       lp.frequency.exponentialRampToValueAtTime(3400, t + 0.05);
       lp.frequency.exponentialRampToValueAtTime(1900, t + 0.25);
-      const g = this.envelope(t, 0.025, 0.085, Math.max(0, dur - 0.08), 0.12);
+      const g = this.envelope(t, 0.025, 0.085 * level, Math.max(0, dur - 0.08), 0.12);
       lp.connect(g);
       g.connect(this.bus.dry);
       g.connect(this.bus.rev);
@@ -734,22 +911,50 @@
     }
 
     // Power chord: root + fifth + octave, short and punchy.
-    stab(root, t, dur) {
+    stab(root, t, dur, intervals = [0, 7, 12]) {
       const ctx = this.ctx;
       const lp = ctx.createBiquadFilter();
       lp.type = 'lowpass';
       lp.frequency.setValueAtTime(2600, t);
       lp.frequency.exponentialRampToValueAtTime(700, t + dur);
-      const g = this.envelope(t, 0.004, 0.07, dur * 0.4, dur * 0.6);
+      // Keep a 4-note triad hit about as loud as a 3-note power chord.
+      const g = this.envelope(t, 0.004, 0.07 * Math.sqrt(3 / intervals.length), dur * 0.4, dur * 0.6);
       lp.connect(g);
       g.connect(this.bus.dry);
       g.connect(this.bus.rev);
-      for (const n of [0, 7, 12]) {
+      for (const n of intervals) {
         const osc = this.voice('square', midiToFreq(root + n), t);
         osc.connect(lp);
         osc.start(t);
         osc.stop(t + dur + 0.05);
       }
+    }
+
+    // Timpani: a tuned low drum with a soft mallet thump, for the epic tracks.
+    timpani(note, t, vol = 1) {
+      const ctx = this.ctx;
+      const f = midiToFreq(note);
+      const osc = this.voice('sine', f * 1.5, t);
+      osc.frequency.exponentialRampToValueAtTime(f, t + 0.08);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(0.55 * vol, t + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.9);
+      osc.connect(g);
+      g.connect(this.bus.dry);
+      g.connect(this.bus.rev);
+      osc.start(t);
+      osc.stop(t + 0.95);
+      const src = this.noiseSource(t, 0.06);
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 600;
+      const ng = ctx.createGain();
+      ng.gain.setValueAtTime(0.25 * vol, t);
+      ng.gain.exponentialRampToValueAtTime(0.001, t + 0.06);
+      src.connect(lp);
+      lp.connect(ng);
+      ng.connect(this.bus.dry);
     }
 
     pad(notes, t, dur, level = 1) {
@@ -785,5 +990,5 @@
     }
   }
 
-  global.GameMusic = { Music, TRACKS, pickTrack, measureThreat, bossIsActive, STEPS_PER_BAR };
+  global.GameMusic = { Music, TRACKS, PLAYLIST, pickTrack, missionTrackFor, measureThreat, bossIsActive, STEPS_PER_BAR };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -460,6 +460,17 @@
     }
 
     const music = global.GameMusic ? new global.GameMusic.Music(sfx, storage) : null;
+    // Show the song title for a moment whenever a new mission song starts.
+    const nowPlaying = $('now-playing');
+    if (music && nowPlaying) {
+      music.onTrack = (name, title) => {
+        if (name === 'title' || name === 'depot') return;
+        nowPlaying.textContent = `♪ ${title}`;
+        nowPlaying.classList.remove('show');
+        void nowPlaying.offsetWidth; // restart the animation
+        nowPlaying.classList.add('show');
+      };
+    }
     syncMusicButton();
     // Browsers only allow audio after a user gesture: unlock on the first one.
     const unlockAudio = () => {

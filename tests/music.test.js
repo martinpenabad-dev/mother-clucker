@@ -5,7 +5,8 @@ const assert = require('node:assert/strict');
 
 require('../js/music.js');
 
-const { Music, TRACKS, pickTrack, measureThreat, bossIsActive, STEPS_PER_BAR } = globalThis.GameMusic;
+const { Music, TRACKS, PLAYLIST, pickTrack, missionTrackFor, measureThreat, bossIsActive, STEPS_PER_BAR } =
+  globalThis.GameMusic;
 
 // ---------------------------------------------------------------------------
 // Minimal Web Audio mock that enforces the API rules real browsers throw on.
@@ -126,20 +127,23 @@ test('every loop track has consistent, in-bar musical data', () => {
   for (const [name, t] of Object.entries(TRACKS)) {
     assert.ok(t.tempo >= 60 && t.tempo <= 200, `${name} tempo`);
     if (t.oneShot) continue;
-    assert.equal(t.bass.length, STEPS_PER_BAR, `${name} bass length`);
+    const BAR = t.barSteps || STEPS_PER_BAR;
+    assert.equal(t.bass.length, BAR, `${name} bass length`);
     for (const set of ['low', 'high']) {
-      for (const part of ['kick', 'snare', 'hat']) {
-        assert.equal(t.drums[set][part].length, STEPS_PER_BAR, `${name} ${set}.${part}`);
+      for (const part of ['kick', 'snare', 'hat', 'timp']) {
+        if (part === 'timp' && !t.drums[set].timp) continue;
+        assert.equal(t.drums[set][part].length, BAR, `${name} ${set}.${part}`);
       }
     }
-    if (t.drums.fill) assert.equal(t.drums.fill.length, STEPS_PER_BAR, `${name} fill`);
-    if (t.lead) {
-      assert.equal(t.lead.length, t.chords.length, `${name}: one lead bar per chord`);
-      t.lead.forEach((bar, i) => {
+    if (t.drums.fill) assert.equal(t.drums.fill.length, BAR, `${name} fill`);
+    for (const part of ['lead', 'verseLead']) {
+      if (!t[part]) continue;
+      assert.equal(t[part].length, t.chords.length, `${name}: one ${part} bar per chord`);
+      t[part].forEach((bar, i) => {
         for (const [step, note, len] of bar) {
-          assert.ok(step >= 0 && step < STEPS_PER_BAR, `${name} bar ${i} step`);
-          assert.ok(len > 0 && step + len <= STEPS_PER_BAR, `${name} bar ${i} note overruns the bar`);
-          assert.ok(Number.isInteger(note), `${name} bar ${i} note`);
+          assert.ok(step >= 0 && step < BAR, `${name} ${part} bar ${i} step`);
+          assert.ok(len > 0 && step + len <= BAR, `${name} ${part} bar ${i} note overruns the bar`);
+          assert.ok(Number.isInteger(note), `${name} ${part} bar ${i} note`);
         }
       });
     }
@@ -165,6 +169,21 @@ test('pickTrack maps game states and themes to tracks', () => {
   assert.equal(pickTrack('playing', 'night', true), 'boss');
   assert.equal(pickTrack('paused', 'dusk'), 'dusk', 'pausing keeps the mission music');
   assert.equal(pickTrack('paused', 'dusk', true), 'boss');
+});
+
+test('the mission playlist opens on the anthem and rotates without repeats', () => {
+  for (const name of PLAYLIST) assert.ok(TRACKS[name] && !TRACKS[name].oneShot, `${name} is a loop track`);
+  for (let seed = 1; seed <= 40; seed++) {
+    assert.equal(missionTrackFor(seed, 1), 'desert');
+    const songs = [];
+    for (let stage = 1; stage <= 30; stage++) songs.push(missionTrackFor(seed, stage));
+    for (let i = 1; i < songs.length; i++) assert.notEqual(songs[i], songs[i - 1], `seed ${seed} repeats at ${i + 1}`);
+    assert.equal(new Set(songs.slice(0, PLAYLIST.length)).size, PLAYLIST.length, 'every song before any repeat');
+    assert.equal(missionTrackFor(seed, 5), missionTrackFor(seed, 5), 'deterministic');
+  }
+  assert.equal(pickTrack('playing', 'desert', false, 'impossible'), 'impossible');
+  assert.equal(pickTrack('playing', 'desert', true, 'impossible'), 'boss');
+  assert.equal(pickTrack('playing', 'dusk', false, 'win'), 'dusk', 'jingles never become mission music');
 });
 
 test('measureThreat rises with on-screen enemies and fire, and is clamped to 1', () => {
@@ -217,15 +236,23 @@ test('music engine schedules every track without Web Audio errors', () => {
     run(music, game, clock, 0.5);
     assert.equal(music.trackName, 'desert');
 
-    // Every theme across new stages, then the end jingles.
-    for (const [stage, theme] of [[2, 'dusk'], [3, 'night']]) {
+    // Every song in the playlist across new stages, then the end jingles.
+    const heard = [];
+    music.onTrack = (name, title) => heard.push(title);
+    for (let stage = 2; stage <= PLAYLIST.length; stage++) {
       game.stage = stage;
-      game.level = { theme, enemies: [] };
+      game.level = { theme: 'dusk', enemies: [] };
+      const song = missionTrackFor(game.runSeed, stage);
       run(music, game, clock, 0.2);
-      assert.equal(music.trackName, 'start', `fanfare before ${theme}`);
+      assert.equal(music.trackName, 'start', `fanfare before ${song}`);
       run(music, game, clock, 8);
-      assert.equal(music.trackName, theme);
+      assert.equal(music.trackName, song);
+      // Push each song into its chorus too.
+      game.level.enemies = [1, 2, 3, 4].map((i) => ({ alive: true, x: i * 60, type: 'beetle' }));
+      run(music, game, clock, 6);
+      assert.equal(music.section, 'chorus', `${song} reaches its chorus`);
     }
+    assert.ok(heard.includes('Impossible Odds') && heard.includes('Summit Fever'), 'onTrack reports song titles');
     game.state = 'won';
     run(music, game, clock, 6);
     assert.equal(music.track, null, 'win jingle plays once and stops');
@@ -273,13 +300,14 @@ test('boss fight switches straight to the boss track and back without a fanfare'
     const music = new Music({}, null);
     music.unlock();
     const game = fakeGame({ state: 'playing', stage: 3, level: { theme: 'night', enemies: [] } });
+    const song = missionTrackFor(game.runSeed, 3);
     run(music, game, clock, 5);
-    assert.equal(music.trackName, 'night');
+    assert.equal(music.trackName, song);
 
     game.boss = { state: 'dormant' };
     assert.equal(bossIsActive(game), false);
     run(music, game, clock, 0.5);
-    assert.equal(music.trackName, 'night');
+    assert.equal(music.trackName, song);
 
     game.boss.state = 'intro';
     run(music, game, clock, 0.2);
@@ -289,7 +317,7 @@ test('boss fight switches straight to the boss track and back without a fanfare'
 
     game.boss.state = 'dead';
     run(music, game, clock, 0.3);
-    assert.equal(music.trackName, 'night', 'mission theme resumes, no fanfare');
+    assert.equal(music.trackName, song, 'mission song resumes, no fanfare');
     assert.deepEqual(stats.errors, []);
   } finally {
     delete globalThis.window;

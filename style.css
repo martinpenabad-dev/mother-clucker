@@ -1507,3 +1507,50 @@ body.touch .title-overlay .controls-grid {
     padding: 2px 14px;
   }
 }
+
+/* ---------------------------------------------------------- now playing */
+.now-playing {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  padding: 6px 14px;
+  background: rgba(20, 16, 30, 0.82);
+  border: 2px solid var(--ink);
+  box-shadow: inset 0 0 0 1px var(--gold);
+  color: #fff3b0;
+  font-family: var(--arcade);
+  font-size: 15px;
+  letter-spacing: 1px;
+  z-index: 35;
+  pointer-events: none;
+  opacity: 0;
+}
+
+.now-playing.show {
+  animation: np-in 4s ease both;
+}
+
+@keyframes np-in {
+  0% { opacity: 0; transform: translateX(-16px); }
+  10%, 80% { opacity: 1; transform: none; }
+  100% { opacity: 0; }
+}
+
+@media (max-height: 500px) {
+  .now-playing {
+    zoom: 0.7;
+  }
+  body.touch .now-playing {
+    left: 50%;
+    bottom: auto;
+    top: 44px;
+    transform: translateX(-50%);
+    animation-name: np-in-center;
+  }
+}
+
+@keyframes np-in-center {
+  0% { opacity: 0; }
+  10%, 80% { opacity: 1; }
+  100% { opacity: 0; }
+}
