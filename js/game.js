@@ -99,6 +99,16 @@
 
   const EVENT_TYPES = ['airstrike', 'supply', 'blimp', 'gold'];
 
+  const FALLBACK_CHAR = {
+    id: 'ricky', hp: 3, maxHpCap: 5, speed: 1, jump: 1, shotDmg: 1, fireRate: 1, knockback: 1,
+    freeSkills: [], w: 12, h: 13, scale: 1, poundMul: 1, crateRam: false, bigEggs: false,
+    chickSense: false, chickBonus: 0,
+  };
+  function getCharacter(id) {
+    const GC = global.GameCharacters;
+    return GC ? GC.get(id) : FALLBACK_CHAR;
+  }
+
   function defaultSeed() {
     return (Math.floor(Math.random() * 0xffffffff) >>> 0) || 1;
   }
@@ -116,7 +126,19 @@
         ? options.achievements
         : GA ? new GA.Tracker(this.storage) : null;
       this.rng = Math.random;
+      this.character = getCharacter(options.character).id;
       this.reset(options.seed);
+    }
+
+    // The chicken this run is played with (see characters.js).
+    get char() {
+      return getCharacter(this.character);
+    }
+
+    // Switch chicken and restart the run with the same seed.
+    setCharacter(id, seed = this.runSeed) {
+      this.character = getCharacter(id).id;
+      this.reset(seed);
     }
 
     // ------------------------------------------------------------------ data
@@ -152,6 +174,7 @@
       this.chicksRescued = 0;
       this.level = null;
       this.skills = { glide: false, peck: false, dash: false, doublejump: false, kick: false, pound: false };
+      for (const id of this.char.freeSkills) this.skills[id] = true;
       this.player = this.createPlayer();
       this.loadStage();
       this.state = 'playing'; // 'title' | 'playing' | 'shop' | 'won' | 'lost'
@@ -162,8 +185,10 @@
       return {
         x: 0,
         y: 0,
-        w: 12,
-        h: 13,
+        w: this.char.w,
+        h: this.char.h,
+        character: this.char.id,
+        scale: this.char.scale,
         vx: 0,
         vy: 0,
         dir: 1,
@@ -189,8 +214,8 @@
         muzzleTimer: 0,
         shootCooldown: 0,
         dustTimer: 0,
-        hp: 3,
-        maxHp: 3,
+        hp: this.char.hp,
+        maxHp: this.char.hp,
         armor: 0,
         powerups: { hmg: 0, spread: 0, shield: 0, magnet: 0 },
         lastSafeX: 0,
@@ -264,7 +289,7 @@
       this.stageEnemyTotal = level.enemies.length + (this.boss ? 1 : 0) +
         level.ambushes.reduce((n, a) => n + a.waves.reduce((m, w) => m + w.length, 0), 0);
       // Par time: a brisk run plus time for each ambush and the boss.
-      this.stagePar = Math.round((level.width * TILE_SIZE) / PHYSICS.moveSpeed * 1.6 + 14 * level.ambushes.length + (this.boss ? 45 : 0));
+      this.stagePar = Math.round((level.width * TILE_SIZE) / (PHYSICS.moveSpeed * this.char.speed) * 1.6 + 14 * level.ambushes.length + (this.boss ? 45 : 0));
 
       const p = this.player;
       p.x = level.spawn.x;
@@ -400,7 +425,7 @@
       const p = this.player;
       if (id === 'armor') return p.armor < 3;
       if (id === 'heal') return p.hp < p.maxHp;
-      if (id === 'maxhp') return p.maxHp < 5;
+      if (id === 'maxhp') return p.maxHp < this.char.maxHpCap;
       return true;
     }
 
@@ -412,7 +437,7 @@
       if (id === 'armor') p.armor = Math.min(3, p.armor + 1);
       else if (id === 'heal') p.hp = Math.min(p.maxHp, p.hp + 1);
       else if (id === 'maxhp') {
-        p.maxHp = Math.min(5, p.maxHp + 1);
+        p.maxHp = Math.min(this.char.maxHpCap, p.maxHp + 1);
         p.hp = Math.min(p.maxHp, p.hp + 1);
       }
       this.sfx.buy();
@@ -681,12 +706,19 @@
       const p = this.player;
       const speed = PHYSICS.shotSpeed;
       const angles = p.powerups.spread > 0 ? [-PHYSICS.spreadAngle, 0, PHYSICS.spreadAngle] : [0];
-      const sx = p.dir > 0 ? p.x + p.w : p.x - 5;
-      const sy = p.y + 5;
+      const C = this.char;
+      const big = !!C.bigEggs;
+      const w = big ? 8 : 5;
+      const h = big ? 6 : 4;
+      const sx = p.dir > 0 ? p.x + p.w : p.x - w;
+      const sy = p.y + (big ? 4 : 5);
       for (const a of angles) {
-        this.shots.push({ x: sx, y: sy, w: 5, h: 4, vx: Math.cos(a) * speed * p.dir, vy: Math.sin(a) * speed, life: PHYSICS.shotLife });
+        this.shots.push({
+          x: sx, y: sy, w, h, vx: Math.cos(a) * speed * p.dir, vy: Math.sin(a) * speed,
+          life: PHYSICS.shotLife, dmg: C.shotDmg, big,
+        });
       }
-      p.shootCooldown = p.powerups.hmg > 0 ? PHYSICS.hmgCooldown : PHYSICS.shootCooldown;
+      p.shootCooldown = (p.powerups.hmg > 0 ? PHYSICS.hmgCooldown : PHYSICS.shootCooldown) * C.fireRate;
       p.muzzleTimer = PHYSICS.muzzleTime;
       this.particles.push({
         x: p.x + p.w / 2,
@@ -764,10 +796,13 @@
         return true;
       }
 
-      if (!fallHazard) {
+      const kb = this.char.knockback;
+      if (!fallHazard && kb > 0) {
         p.pounding = false;
-        p.vy = -190;
-        p.vx = (knockDir !== 0 ? knockDir : -p.dir) * 120;
+        p.vy = -190 * Math.min(1.2, kb);
+        p.vx = (knockDir !== 0 ? knockDir : -p.dir) * 120 * kb;
+      } else if (!fallHazard) {
+        p.pounding = false; // too heavy to be knocked around
       }
       return true;
     }
@@ -915,7 +950,7 @@
       if (moveAxis !== 0 && p.kickTimer <= 0 && !dashing) p.dir = moveAxis;
 
       if (!dashing && p.kickTimer <= 0 && !p.pounding) {
-        const targetVx = moveAxis * PHYSICS.moveSpeed;
+        const targetVx = moveAxis * PHYSICS.moveSpeed * this.char.speed;
         const accel = p.onGround ? PHYSICS.groundAccel : PHYSICS.airAccel;
         if (moveAxis !== 0) {
           if (p.vx < targetVx) p.vx = Math.min(targetVx, p.vx + accel * dt);
@@ -935,7 +970,7 @@
 
       if (!p.pounding) {
         if (p.jumpBufferTimer > 0 && p.coyoteTimer > 0) {
-          p.vy = PHYSICS.jumpVel;
+          p.vy = PHYSICS.jumpVel * this.char.jump;
           p.onGround = false;
           p.coyoteTimer = 0;
           p.jumpBufferTimer = 0;
@@ -943,7 +978,7 @@
           this.sfx.jump();
           this.spawnDust(p.x + p.w / 2, p.y + p.h, 3);
         } else if (input.jumpPressed && !p.onGround && this.skills.doublejump && !p.airJumpUsed) {
-          p.vy = PHYSICS.doubleJumpVel;
+          p.vy = PHYSICS.doubleJumpVel * this.char.jump;
           p.airJumpUsed = true;
           p.jumpBufferTimer = 0;
           p.dashTimer = 0;
@@ -1043,6 +1078,7 @@
     poundImpact() {
       const p = this.player;
       p.pounding = false;
+      const R = PHYSICS.poundRadius * this.char.poundMul;
       this.sfx.pound();
       this.triggerShake(4, 0.22);
       const cx = p.x + p.w / 2;
@@ -1053,26 +1089,37 @@
       for (const e of this.level.enemies) {
         if (!e.alive) continue;
         const ecx = e.x + e.w / 2;
-        if (Math.abs(ecx - cx) <= PHYSICS.poundRadius + e.w / 2 && Math.abs(e.y + e.h - by) <= 20) {
+        if (Math.abs(ecx - cx) <= R + e.w / 2 && Math.abs(e.y + e.h - by) <= 20) {
           this.damageEnemy(e, 3, ecx < cx ? -1 : 1);
         }
       }
       for (let i = this.enemyShots.length - 1; i >= 0; i--) {
         const s = this.enemyShots[i];
-        if (Math.abs(s.x - cx) < PHYSICS.poundRadius && Math.abs(s.y - by) < 20) this.enemyShots.splice(i, 1);
+        if (Math.abs(s.x - cx) < R && Math.abs(s.y - by) < 20) this.enemyShots.splice(i, 1);
       }
       for (const c of this.level.cages) {
-        if (!c.broken && Math.abs(c.x + c.w / 2 - cx) <= PHYSICS.poundRadius + c.w / 2 && Math.abs(c.y + c.h - by) <= 20) {
+        if (!c.broken && Math.abs(c.x + c.w / 2 - cx) <= R + c.w / 2 && Math.abs(c.y + c.h - by) <= 20) {
           this.damageCage(c, 2);
         }
       }
       const b = this.boss;
       if (b && this.bossVulnerable()) {
         const bcx = b.x + b.w / 2;
-        if (Math.abs(bcx - cx) <= PHYSICS.poundRadius + b.w / 2 && Math.abs(b.y + b.h - by) <= 24) {
+        if (Math.abs(bcx - cx) <= R + b.w / 2 && Math.abs(b.y + b.h - by) <= 24) {
           this.damageBoss(3, cx, by - 6);
         }
       }
+    }
+
+    // Big Daddy smashes wooden and reinforced crates just by running into them.
+    ramCrate(tx, ty) {
+      const p = this.player;
+      if (!this.char.crateRam || Math.abs(p.vx) < 40) return false;
+      const ch = this.getTile(tx, ty);
+      if (ch !== 'W' && ch !== 'R') return false;
+      this.breakCrateTile(tx, ty, 2);
+      this.triggerShake(2, 0.1);
+      return this.getTile(tx, ty) !== ch;
     }
 
     resolveHorizontalCollisions() {
@@ -1082,6 +1129,7 @@
       if (p.vx > 0) {
         const rightTile = Math.floor((p.x + p.w) / TILE_SIZE);
         for (let ty = topTile; ty <= bottomTile; ty++) {
+          if (this.ramCrate(rightTile, ty)) continue;
           if (isSolidTile(this.getTile(rightTile, ty))) {
             p.x = rightTile * TILE_SIZE - p.w;
             p.vx = 0;
@@ -1091,6 +1139,7 @@
       } else if (p.vx < 0) {
         const leftTile = Math.floor(p.x / TILE_SIZE);
         for (let ty = topTile; ty <= bottomTile; ty++) {
+          if (this.ramCrate(leftTile, ty)) continue;
           if (isSolidTile(this.getTile(leftTile, ty))) {
             p.x = (leftTile + 1) * TILE_SIZE;
             p.vx = 0;
@@ -1289,12 +1338,14 @@
           for (const e of this.level.enemies) {
             if (!e.alive || !rectsOverlap(s, e)) continue;
             dead = true;
-            if (e.type === 'armored') {
+            if (e.type === 'armored' && !s.big) {
               this.sfx.ping();
               this.spawnSpark(s.x + s.w / 2, s.y + s.h / 2, '#ffffff');
             } else {
               this.spawnSpark(s.x + s.w / 2, s.y + s.h / 2, '#ffd166');
-              this.damageEnemy(e, 1, s.vx >= 0 ? 1 : -1);
+              // Big Daddy's huge eggs crack armor, but only for half damage.
+              const dmg = s.dmg ?? 1;
+              this.damageEnemy(e, e.type === 'armored' ? dmg / 2 : dmg, s.vx >= 0 ? 1 : -1);
             }
             break;
           }
@@ -1303,20 +1354,20 @@
           for (const c of this.level.cages) {
             if (c.broken || !rectsOverlap(s, c)) continue;
             dead = true;
-            this.damageCage(c, 1);
+            this.damageCage(c, s.dmg ?? 1);
             break;
           }
         }
         const blimp = this.blimpHittable();
         if (!dead && blimp && rectsOverlap(s, blimp)) {
           dead = true;
-          this.damageBlimp(1, s.x + s.w / 2, s.y + s.h / 2);
+          this.damageBlimp(s.dmg ?? 1, s.x + s.w / 2, s.y + s.h / 2);
         }
         const b = this.boss;
         if (!dead && b && this.bossVulnerable() && rectsOverlap(s, b)) {
           dead = true;
           this.spawnSpark(s.x + s.w / 2, s.y + s.h / 2, '#ffd166');
-          this.damageBoss(1, s.x + s.w / 2, s.y + s.h / 2);
+          this.damageBoss(s.dmg ?? 1, s.x + s.w / 2, s.y + s.h / 2);
         }
         if (dead) this.shots.splice(i, 1);
       }
@@ -1980,6 +2031,8 @@
       this.enemiesDefeated++;
       this.stageKills++;
       this.stat('bosses');
+      this.stat('bosses_' + this.character);
+      this.checkFlock();
       this.spawnPopup(cx, b.y - 12, `BOSS DESTROYED! +${bonus}`, '#ffd166');
       for (let i = 0; i < 12; i++) {
         this.spawnDynamicSeed(cx - 6, b.y, (this.rng() - 0.5) * 220, -160 - this.rng() * 140, i * 0.5);
@@ -2420,6 +2473,12 @@
       this.stageChicks++;
       this.chicksRescued++;
       this.stat('chicks');
+      if (this.char.chickBonus) {
+        // Mother hen: every rescued chick brings her extra seeds.
+        for (let i = 0; i < this.char.chickBonus; i++) {
+          this.spawnDynamicSeed(c.x + 3, c.y, (i - this.char.chickBonus / 2) * 22, -170 - (i % 2) * 30, i);
+        }
+      }
       this.score += 500;
       const cx = c.x + c.w / 2;
       this.spawnDebris(cx, c.y + c.h / 2, ['#a8743a', '#6b4423', '#d9a066', '#c4d0de'], 9);
@@ -2495,6 +2554,14 @@
       }
     }
 
+    // "Birds of a Feather": every chicken has destroyed Big Cheese.
+    checkFlock() {
+      const A = this.achievements;
+      const GC = global.GameCharacters;
+      if (!A || !GC) return;
+      if (GC.LIST.every((c) => (A.stats['bosses_' + c.id] || 0) > 0)) this.award('flock');
+    }
+
     // ------------------------------------------------------------------ mission rank
     computeRank() {
       const cages = this.level.cages.length;
@@ -2536,6 +2603,7 @@
       if (this.level.cages.length && this.stageChicks === this.level.cages.length) this.award('nochick');
       if (this.lastRank.grade === 'S') this.award('srank');
       this.stat('missions');
+      this.stat('missions_' + this.character);
       if (this.achievements) this.achievements.flush();
       this.saveBest();
       this.sfx.victory();

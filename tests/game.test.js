@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 
 require('../js/level.js');
 require('../js/achievements.js');
+require('../js/characters.js');
 require('../js/game.js');
 
 const GameLevel = globalThis.GameLevel;
@@ -980,4 +981,172 @@ test('events start on their own, but never during an ambush or when disabled', (
   amb.time = 11;
   stepFrames(amb, 5);
   assert.equal(amb.event, null);
+});
+
+
+// ---------------------------------------------------------------------------
+// Playable characters
+// ---------------------------------------------------------------------------
+const GC = globalThis.GameCharacters;
+
+test('each character starts with its own hearts, size and free skills', () => {
+  const ricky = makeGame();
+  assert.equal(ricky.character, 'ricky');
+  assert.equal(ricky.player.maxHp, 3);
+  assert.equal(ricky.skills.doublejump, false);
+  const jenny = makeGame({ character: 'jenny' });
+  assert.equal(jenny.player.hp, 2);
+  assert.equal(jenny.skills.doublejump, true, 'Jenny starts with Flap');
+  const daddy = makeGame({ character: 'bigdaddy' });
+  assert.equal(daddy.player.hp, 5);
+  assert.equal(daddy.skills.pound, true, 'Big Daddy starts with Ground Pound');
+  assert.ok(daddy.player.w > ricky.player.w, 'bigger target');
+  assert.equal(makeGame({ character: 'nobody' }).character, 'ricky', 'unknown ids fall back to Ricky');
+
+  // Max-heart upgrades stop at each character's cap.
+  for (const [g, cap] of [[ricky, 5], [jenny, 4], [daddy, 7]]) {
+    g.seedsCollected = 99999;
+    while (g.canBuySupply('maxhp')) g.buySupply('maxhp');
+    assert.equal(g.player.maxHp, cap, `${g.character} cap`);
+  }
+
+  // setCharacter restarts the run with the same seed.
+  const seed = ricky.runSeed;
+  ricky.setCharacter('jenny');
+  assert.equal(ricky.character, 'jenny');
+  assert.equal(ricky.runSeed, seed);
+  assert.equal(ricky.player.maxHp, 2);
+});
+
+test('Jenny runs and jumps furthest, Big Daddy the least', () => {
+  const run = (id) => {
+    const g = makeGame({ character: id });
+    const x0 = g.player.x;
+    stepFrames(g, 60, emptyInput({ right: true }));
+    return g.player.x - x0;
+  };
+  const jump = (id) => {
+    const g = makeGame({ character: id });
+    const y0 = g.player.y;
+    let top = y0;
+    stepFrames(g, 50, (i) => {
+      top = Math.min(top, g.player.y);
+      return emptyInput({ jumpPressed: i === 0, jumpHeld: true });
+    });
+    return y0 - top;
+  };
+  assert.ok(run('jenny') > run('ricky') && run('ricky') > run('bigdaddy'));
+  assert.ok(jump('jenny') > jump('ricky') && jump('ricky') > jump('bigdaddy'));
+});
+
+// The widest gap / highest step combos the level generator makes (allowedRise in level.js).
+test('every character can clear the hardest jumps the level generator makes', () => {
+  const combos = [[2, 2], [3, 1], [4, 0], [0, 2]];
+  for (const c of GC.LIST) {
+    for (const [gap, rise] of combos) {
+      const edge = 20; // first pit column
+      const g = makeGame({
+        character: c.id,
+        levelFactory: () => {
+          const L = GameLevel.createEmptyLevel(60);
+          const t = L.tiles.map((r) => (typeof r === 'string' ? r.split('') : r));
+          for (let x = edge; x < edge + gap; x++) for (let y = 14; y < 18; y++) t[y][x] = '.';
+          for (let x = edge + gap; x < 59; x++) for (let y = 14 - rise; y < 14; y++) t[y][x] = '#';
+          L.tiles = t;
+          return L;
+        },
+      });
+      const p = g.player;
+      const edgeX = edge * TILE_SIZE;
+      let jumped = false;
+      let fell = false;
+      g.player.hp = 99;
+      stepFrames(g, 240, () => {
+        if (p.y > FLOOR_Y + 4) fell = true;
+        // Jump at the last moment: front foot at the ledge (or at the wall for a step).
+        const at = rise > 0 && gap === 0 ? p.x + p.w >= edgeX - 4 : p.x + p.w >= edgeX + 2;
+        const press = !jumped && p.onGround && at;
+        if (press) jumped = true;
+        return emptyInput({ right: true, jumpPressed: press, jumpHeld: true });
+      });
+      assert.ok(!fell, `${c.id} fell into a ${gap}-gap with a ${rise}-step`);
+      assert.ok(p.x > (edge + gap + 2) * TILE_SIZE, `${c.id} crossed a ${gap}-gap with a ${rise}-step (x=${p.x})`);
+    }
+  }
+});
+
+test('egg damage: Jenny weaker, Big Daddy double and cracks armor', () => {
+  const shotAt = (id, type) => {
+    const g = makeGame({ character: id });
+    standLeftOf(g, 10);
+    const e = addEnemy(g, type, 11, { hp: 10, maxHp: 10 });
+    g.player.shootCooldown = 0;
+    stepFrames(g, 1, emptyInput({ shootPressed: true }));
+    stepFrames(g, 30);
+    return 10 - e.hp;
+  };
+  assert.equal(shotAt('ricky', 'beetle'), 1);
+  assert.equal(shotAt('jenny', 'beetle'), 0.75);
+  assert.equal(shotAt('bigdaddy', 'beetle'), 2);
+  assert.equal(shotAt('ricky', 'armored'), 0, 'normal eggs bounce off armor');
+  assert.equal(shotAt('bigdaddy', 'armored'), 1, 'huge eggs crack armor for half damage');
+
+  const cooldown = (id) => {
+    const g = makeGame({ character: id });
+    g.shoot();
+    return g.player.shootCooldown;
+  };
+  assert.ok(cooldown('jenny') < cooldown('ricky') && cooldown('ricky') < cooldown('bigdaddy'));
+});
+
+test('Big Daddy shrugs off knockback; Jenny flies further', () => {
+  const knock = (id) => {
+    const g = makeGame({ character: id });
+    g.player.vx = 0;
+    g.damagePlayer(1, 1);
+    return Math.abs(g.player.vx);
+  };
+  assert.equal(knock('bigdaddy'), 0);
+  assert.ok(knock('jenny') > knock('ricky'));
+});
+
+test('Big Daddy smashes crates by running into them', () => {
+  for (const [id, smashed] of [['bigdaddy', true], ['ricky', false]]) {
+    const g = makeGame({ character: id });
+    g.setTile(12, 13, 'W');
+    standLeftOf(g, 10);
+    stepFrames(g, 50, emptyInput({ right: true }));
+    assert.equal(g.getTile(12, 13) !== 'W', smashed, id);
+  }
+});
+
+test('Jenny gets bonus seeds for each rescued chick', () => {
+  const seedsFrom = (id) => {
+    const g = makeGame({ character: id });
+    g.rng = () => 0.9; // cage gift: a pickup, not seeds
+    const c = { x: 200, y: FLOOR_Y - 14, w: 14, h: 14, hp: 1, broken: false, spot: 'route' };
+    g.level.cages.push(c);
+    const before = g.level.seeds.length;
+    g.breakCage(c);
+    return g.level.seeds.length - before;
+  };
+  assert.ok(seedsFrom('jenny') >= seedsFrom('ricky') + 6);
+});
+
+test('Big Daddy unlocks after the first boss; Birds Of A Feather needs all three', () => {
+  const t = new globalThis.GameAchievements.Tracker(null);
+  assert.equal(GC.isUnlocked('ricky', t), true);
+  assert.equal(GC.isUnlocked('jenny', t), true);
+  assert.equal(GC.isUnlocked('bigdaddy', t), false);
+  t.add('bosses');
+  assert.equal(GC.isUnlocked('bigdaddy', t), true);
+
+  const g = makeGame({ achievements: t });
+  t.add('bosses_ricky');
+  t.add('bosses_jenny');
+  g.checkFlock();
+  assert.equal(t.isUnlocked('flock'), false);
+  t.add('bosses_bigdaddy');
+  g.checkFlock();
+  assert.equal(t.isUnlocked('flock'), true);
 });

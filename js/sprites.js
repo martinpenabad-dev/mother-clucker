@@ -824,6 +824,23 @@
     return c;
   }
 
+  // Palette swaps for the other playable chickens (same frames as Ricky).
+  const CHARACTER_PALETTES = {
+    ricky: null,
+    // Jenny the Henny: russet-brown hen, pink bandana, purple vest.
+    jenny: {
+      w: '#fbe3c4', c: '#d8945a', u: '#9a5a2e',
+      r: '#e0457b', R: '#ff7eb0', a: '#8a1f48',
+      v: '#6a4c93', V: '#9a7cc4', g: '#3e2a5c',
+    },
+    // Big Daddy: jet-black rooster, red bandana, black vest, gold chain.
+    bigdaddy: {
+      w: '#6f6880', c: '#3d3647', u: '#221d2b',
+      v: '#2a2a30', V: '#4a4a55', g: '#15151a',
+      n: '#f2c14e', S: '#ffe9a8',
+    },
+  };
+
   function createSprites() {
     if (typeof document === 'undefined') {
       return {};
@@ -845,6 +862,20 @@
       chicken[key] = buildDirectional(chickenRows[key]);
       heads[key] = headAnchor(chickenRows[key]);
       chicken[key].head = heads[key];
+    }
+
+    // Every playable chicken: same frames, own palette. Portraits for the select screen.
+    const characters = {};
+    const portraits = {};
+    for (const id of Object.keys(CHARACTER_PALETTES)) {
+      const pal = CHARACTER_PALETTES[id];
+      const set = {};
+      for (const key of Object.keys(chickenRows)) {
+        set[key] = pal ? buildDirectional(chickenRows[key], pal) : chicken[key];
+        set[key].head = heads[key];
+      }
+      characters[id] = set;
+      portraits[id] = upscale(set.idle1.right, 4).toDataURL();
     }
 
     const seed1 = makeSprite(SEED_1);
@@ -869,6 +900,8 @@
     return {
       chicken,
       chickenHeads: heads,
+      characters,
+      portraits,
       helmet: [
         buildDirectional(HELMET_1),
         buildDirectional(HELMET_2),

@@ -33,6 +33,9 @@
     { id: 'golddigger', name: 'Gold Digger', desc: 'Collect 1000 seeds.', stat: 'seeds', goal: 1000, icon: 'D' },
     { id: 'parryking', name: 'Parry King', desc: 'Parry 25 enemy shots.', stat: 'parries', goal: 25, icon: 'Y' },
     { id: 'loaded', name: 'Fully Loaded', desc: 'Own all six combat skills in one run.', icon: 'L' },
+    { id: 'henpower', name: 'Hen Power', desc: 'Clear 5 missions as Jenny the Henny.', stat: 'missions_jenny', goal: 5, icon: 'J' },
+    { id: 'daddyduty', name: 'Daddy Duty', desc: 'Clear 5 missions as Big Daddy.', stat: 'missions_bigdaddy', goal: 5, icon: 'Q' },
+    { id: 'flock', name: 'Birds Of A Feather', desc: 'Destroy Big Cheese with every chicken.', icon: '3' },
   ];
 
   class Tracker {

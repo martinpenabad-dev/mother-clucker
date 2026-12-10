@@ -67,7 +67,11 @@ The soundtrack is a mission mixtape of seven original songs, synthesized live. M
   - **Supply drop:** a crate with a guaranteed power-up parachutes in ahead of you. Grab it before a thief crow carries it off, or shoot the crow so it drops the crate.
   - **Rat blimp:** drops rat paratroopers until you shoot it down for a shower of seeds.
   - **Gold Fever:** for 20 seconds every kill scores double and bursts into seeds.
-- **Achievements** (21 of them, saved in your browser): *Exterminator* (kill 100 rats), *Watch Out For Birds* (shoot down 20 crows), *Mother Hen*, *Untouchable*, *Pop Goes The Blimp* and more. Open them from the title screen or the pause menu.
+- **Three playable chickens**, picked at the start of each run:
+  - *Ricky the Rooster*, the all-rounder.
+  - *Jenny the Henny*, fast and agile. She starts with Flap, fires faster and senses every caged chick, but has only 2 hearts and weaker eggs.
+  - *Big Daddy*, the big black rooster tank. He has 5 hearts, huge eggs that crack armor, no knockback, smashes crates by running into them and starts with Ground Pound, but he's slower and jumps lower. He unlocks after you destroy Big Cheese for the first time.
+- **Achievements** (24 of them, saved in your browser): *Exterminator* (kill 100 rats), *Watch Out For Birds* (shoot down 20 crows), *Mother Hen*, *Untouchable*, *Pop Goes The Blimp* and more. Open them from the title screen or the pause menu.
 - **Mission rank:** clearing a mission grades you **S / A / B / C** on chicks rescued, enemies defeated, hits taken and time against par. Better ranks pay a bigger score bonus.
 - Reach the **Golden Egg** to clear a mission. The next one is harder, and you keep your seeds, skills and armor. Your best mission and score are saved in your browser.
 
@@ -92,6 +96,7 @@ node --test tests/level.test.js tests/game.test.js tests/music.test.js
 | `js/audio.js` | Synthesized sound effects (Web Audio) |
 | `js/music.js` | Adaptive soundtrack, synthesized live: title, depot, boss and a seven-song mission playlist plus jingles; gets more intense in combat |
 | `js/main.js` | Browser bootstrap: input, HUD, shop, game loop |
+| `js/characters.js` | The playable chickens and their stats |
 | `js/achievements.js` | Achievement list and lifetime stat tracker (saved in localStorage) |
 | `js/touch.js` | On-screen touch controls (turned into the same key events the keyboard sends) |
 | `tests/` | `node:test` suites for the level generator and the engine |

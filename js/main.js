@@ -491,6 +491,7 @@
       const a = toastQueue.shift();
       toastBusy = true;
       $('ach-toast-icon').textContent = a.icon;
+      $('ach-toast').querySelector('.ach-toast-title').textContent = a.title || 'ACHIEVEMENT UNLOCKED!';
       $('ach-toast-name').textContent = a.name;
       $('ach-toast-desc').textContent = a.desc;
       achToast.classList.remove('hidden');
@@ -507,6 +508,9 @@
     if (game.achievements) {
       game.achievements.onUnlock((a) => {
         toastQueue.push(a);
+        if (a.id === 'cheesegrater') {
+          toastQueue.push({ icon: '!', title: 'NEW CHICKEN!', name: 'Big Daddy unlocked', desc: 'Pick him at the start of your next run.' });
+        }
         nextToast();
         refreshTitle();
       });
@@ -583,6 +587,7 @@
         ['  Beetle tanks', st.kill_beetle || 0],
         ['  Armored crabs', st.kill_armored || 0],
         ['Bosses destroyed', st.bosses || 0],
+        ...(global.GameCharacters ? global.GameCharacters.LIST : []).map((c) => [`  Cleared as ${c.name}`, st['missions_' + c.id] || 0]),
         ['Chicks rescued', st.chicks || 0],
         ['Ambushes survived', st.ambushes || 0],
         ['Random events', st.events || 0],
@@ -629,6 +634,101 @@
       toggleMute();
     });
 
+    // ---------------------------------------------------------------- character select
+    const GC = global.GameCharacters;
+    const charScreen = $('char-screen');
+    const charCards = $('char-cards');
+    const CHAR_KEY = 'cluckdash-character';
+    let charIndex = 0;
+    let charEls = [];
+    const portraits = (renderer && renderer.sprites && renderer.sprites.portraits) || {};
+    const charUnlocked = (c) => !GC || GC.isUnlocked(c.id, game.achievements);
+
+    function buildCharCards() {
+      charCards.innerHTML = '';
+      charEls = GC.LIST.map((c, k) => {
+        const locked = !charUnlocked(c);
+        const card = el('button', 'char-card' + (locked ? ' locked' : ''));
+        const pic = el('div', 'char-pic');
+        if (portraits[c.id]) {
+          const img = document.createElement('img');
+          img.src = portraits[c.id];
+          img.alt = c.name;
+          if (c.scale > 1) img.style.transform = `scale(${c.scale})`;
+          pic.appendChild(img);
+        }
+        if (locked) pic.appendChild(el('div', 'char-lock', 'LOCKED'));
+        card.appendChild(pic);
+        card.appendChild(el('div', 'char-name', c.name));
+        card.appendChild(el('div', 'char-tag', locked ? c.unlock.text : c.tagline));
+        const bars = el('div', 'char-bars');
+        for (const [label, v] of Object.entries(c.bars)) {
+          const row = el('div', 'char-bar');
+          row.appendChild(el('span', null, label.toUpperCase()));
+          const pips = el('i');
+          for (let i = 1; i <= 5; i++) pips.appendChild(el('b', i <= v ? 'on' : null));
+          row.appendChild(pips);
+          bars.appendChild(row);
+        }
+        card.appendChild(bars);
+        const ul = el('ul', 'char-traits');
+        for (const t of c.pros) ul.appendChild(el('li', 'pro', t));
+        for (const t of c.cons) ul.appendChild(el('li', 'con', t));
+        card.appendChild(ul);
+        card.addEventListener('mouseenter', () => selectChar(k));
+        card.addEventListener('click', () => {
+          card.blur();
+          if (charIndex === k) confirmChar();
+          else selectChar(k);
+        });
+        charCards.appendChild(card);
+        return card;
+      });
+    }
+    function selectChar(k) {
+      charIndex = (k + GC.LIST.length) % GC.LIST.length;
+      charEls.forEach((c, i) => c.classList.toggle('selected', i === charIndex));
+      $('btn-char-go').disabled = !charUnlocked(GC.LIST[charIndex]);
+    }
+    function openCharSelect() {
+      if (!GC) return startGame();
+      buildCharCards();
+      let saved = game.character;
+      try {
+        saved = localStorage.getItem(CHAR_KEY) || saved;
+      } catch (e) {
+        /* storage blocked */
+      }
+      const i = GC.LIST.findIndex((c) => c.id === saved && charUnlocked(c));
+      selectChar(i >= 0 ? i : 0);
+      openPanel(charScreen, titleScreen);
+    }
+    function confirmChar() {
+      const c = GC.LIST[charIndex];
+      if (!charUnlocked(c)) {
+        const card = charEls[charIndex];
+        card.classList.remove('nope');
+        void card.offsetWidth;
+        card.classList.add('nope');
+        if (typeof sfx.ping === 'function') sfx.ping();
+        return;
+      }
+      try {
+        localStorage.setItem(CHAR_KEY, c.id);
+      } catch (e) {
+        /* storage blocked */
+      }
+      panelReturn = null; // straight into the mission, not back to the menu
+      closePanel();
+      if (game.character !== c.id) game.setCharacter(c.id);
+      game.state = 'title';
+      startGame();
+    }
+    $('btn-char-go').addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      confirmChar();
+    });
+
     // ---------------------------------------------------------------- main menu
     const menuItems = Array.from(document.querySelectorAll('#main-menu .menu-item'));
     let menuIndex = 0;
@@ -638,7 +738,7 @@
     }
     function activateMenu(item) {
       const what = item.dataset.menu;
-      if (what === 'start') startGame();
+      if (what === 'start') openCharSelect();
       else if (what === 'achievements') openAchievements(titleScreen);
       else if (what === 'records') openRecords(titleScreen);
       else if (what === 'howto') openPanel($('howto-screen'), titleScreen);
@@ -704,6 +804,14 @@
 
     window.addEventListener('keydown', (e) => {
       const code = e.code;
+      if (panelOpen === charScreen) {
+        if (['ArrowLeft', 'KeyA', 'ArrowRight', 'KeyD', 'Space', 'Enter', 'NumpadEnter'].includes(code)) e.preventDefault();
+        if (code === 'ArrowLeft' || code === 'KeyA') selectChar(charIndex - 1);
+        if (code === 'ArrowRight' || code === 'KeyD') selectChar(charIndex + 1);
+        if ((code === 'Enter' || code === 'NumpadEnter' || code === 'Space') && !e.repeat) confirmChar();
+        if (code === 'Escape' || code === 'Backspace') closePanel();
+        return;
+      }
       if (panelOpen) {
         if (code === 'Escape' || code === 'Enter' || code === 'Backspace') {
           e.preventDefault();
@@ -730,7 +838,7 @@
         if (DOWN.includes(code)) pressed.down = true;
 
         if (code === 'Enter' || code === 'NumpadEnter') {
-          if (game.state === 'title') startGame();
+          if (game.state === 'title') openCharSelect();
           else if (game.state === 'won' || game.state === 'lost') continueAfterEnd();
         }
         if (code === 'KeyB' || code === 'Tab') {

@@ -972,7 +972,7 @@
         if (sx > -4 && sx < VIEW_W + 4) continue; // on screen already
         const side = sx < 0 ? 'left' : 'right';
         const dist = Math.abs(sx < 0 ? sx : sx - VIEW_W);
-        if (dist > 900) continue;
+        if (dist > (game.char && game.char.chickSense ? 1e9 : 900)) continue;
         if (!best[side] || dist < best[side].dist) best[side] = { c, dist, sy: c.y + 7 - camY };
       }
       for (const side of ['left', 'right']) {
@@ -1217,12 +1217,16 @@
       const dir = num(p.dir, 1) >= 0 ? 1 : -1;
       const dirKey = dir > 0 ? 'right' : 'left';
       const key = pickChickenKey(p);
-      const set = sprites.chicken[key];
+      const sheet = (sprites.characters && sprites.characters[p.character]) || sprites.chicken;
+      const set = sheet[key];
       const spr = set[dirKey];
       const bodyCenter = dir > 0 ? 9 : 15;
       const footX = p.x + num(p.w, 12) / 2;
       const footY = p.y + num(p.h, 13);
-      const [sx, sy] = playerScale(p);
+      const big = num(p.scale, 1);
+      let [sx, sy] = playerScale(p);
+      sx *= big;
+      sy *= big;
       const dw = Math.round(24 * sx);
       const dh = Math.round(24 * sy);
       const dx = Math.round(footX - bodyCenter * sx);
@@ -1259,6 +1263,20 @@
           const hdx = Math.round(dx + (hx - 5) * sx);
           const hdy = Math.round(dy + (head.y - 1) * sy);
           ctx.drawImage(flash ? flashOf(helm) : helm, hdx, hdy, Math.round(helm.width * sx), Math.round(helm.height * sy));
+        } else if (p.character === 'jenny') {
+          // Jenny's pink bow, tied just behind her comb.
+          const head = set.head || { x: 10, y: 0 };
+          const bx = Math.round(dx + (dir > 0 ? head.x - 4 : 23 - head.x + 4) * sx);
+          const by = Math.round(dy + (head.y + 1) * sy);
+          ctx.fillStyle = INK;
+          ctx.fillRect(bx - 4, by - 2, 9, 5);
+          ctx.fillStyle = '#ff7eb0';
+          ctx.fillRect(bx - 3, by - 1, 3, 3);
+          ctx.fillRect(bx + 1, by - 1, 3, 3);
+          ctx.fillStyle = '#c2185b';
+          ctx.fillRect(bx, by, 1, 1);
+          ctx.fillStyle = '#ffd1e6';
+          ctx.fillRect(bx - 3, by - 1, 1, 1);
         }
       }
 
@@ -1337,6 +1355,18 @@
     // PROJECTILES & FX
     // -------------------------------------------------------------------------
     function drawEggShot(s) {
+      if (s.big && !s.drawingBig) {
+        // Big Daddy's huge eggs: the normal egg drawn 1.6x around its center.
+        const cx = s.x + s.w / 2;
+        const cy = s.y + s.h / 2;
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.scale(1.6, 1.6);
+        ctx.translate(-cx, -cy);
+        drawEggShot({ x: cx - 2.5, y: cy - 2, w: 5, h: 4, vx: s.vx, drawingBig: true });
+        ctx.restore();
+        return;
+      }
       const x = Math.round(s.x);
       const y = Math.round(s.y);
       const dir = num(s.vx, 1) >= 0 ? 1 : -1;
