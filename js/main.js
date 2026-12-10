@@ -82,8 +82,13 @@
     }
   }
   if (typeof window !== 'undefined') {
-    window.addEventListener('error', (e) => showCrash(e.error || e.message));
-    window.addEventListener('unhandledrejection', (e) => showCrash(e.reason));
+    window.addEventListener('error', (e) => {
+      // Ignore errors from browser extensions and other people's scripts.
+      const file = e.filename || '';
+      if (file && !(file.startsWith(location.origin) || file.startsWith('file:')) ) return;
+      if (file && !/\/js\/[a-z]+\.js/.test(file)) return;
+      showCrash(e.error || e.message);
+    });
   }
 
   function init() {
@@ -1014,6 +1019,14 @@
     btnShop.addEventListener('click', () => {
       btnShop.blur();
       if (game.state === 'playing' || game.state === 'shop') toggleShop();
+    });
+    // The X in the shop header, or a tap on the dark area around the shop, closes it too.
+    $('btn-shop-x').addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      if (game.state === 'shop') toggleShop();
+    });
+    shopScreen.addEventListener('click', (e) => {
+      if (e.target === shopScreen && game.state === 'shop') toggleShop();
     });
     btnCloseShop.addEventListener('click', () => {
       btnCloseShop.blur();
