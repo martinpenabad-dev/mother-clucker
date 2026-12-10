@@ -49,14 +49,36 @@
     rotate.innerHTML = '<div class="rotate-phone"></div><p>Turn your phone sideways to play</p>';
     body.appendChild(rotate);
 
-    function enable(on) {
-      body.classList.toggle('touch', on);
+    // Mode: 'auto' (show on touch screens), 'on' (always) or 'off' (never).
+    const MODE_KEY = 'cluckdash-touch';
+    let mode = params.get('touch') === '1' ? 'on' : 'auto';
+    try {
+      mode = global.localStorage.getItem(MODE_KEY) || mode;
+    } catch (e) {
+      /* storage blocked */
     }
-    enable(coarse || params.get('touch') === '1');
-    // A real touch turns the controls on; a real key press turns them off.
+    let autoOn = !!coarse;
+    function apply() {
+      body.classList.toggle('touch', mode === 'on' || (mode === 'auto' && autoOn));
+    }
+    function enable(on) {
+      autoOn = on;
+      apply();
+    }
+    function setMode(m) {
+      mode = m;
+      try {
+        global.localStorage.setItem(MODE_KEY, m);
+      } catch (e) {
+        /* storage blocked */
+      }
+      apply();
+    }
+    apply();
+    // In auto mode a real touch turns the controls on; a real key press turns them off.
     global.addEventListener('touchstart', () => enable(true), { passive: true });
     global.addEventListener('keydown', (e) => {
-      if (e.isTrusted && params.get('touch') !== '1') enable(false);
+      if (e.isTrusted) enable(false);
     });
 
     // ---------------------------------------------------------------- buttons
@@ -166,7 +188,7 @@
       }
     }
 
-    return { sync, enable };
+    return { sync, enable, setMode, getMode: () => mode };
   }
 
   global.GameTouch = { init };

@@ -117,6 +117,11 @@
     const endStats = $('end-stats');
     const endBest = $('end-best');
     const btnStart = $('btn-start');
+    const achScreen = $('ach-screen');
+    const achList = $('ach-list');
+    const achCount = $('ach-count');
+    const achToast = $('ach-toast');
+    const touchButtons = [$('btn-touch-title'), $('btn-pause-touch')];
     const btnShop = $('btn-shop');
     const btnCloseShop = $('btn-close-shop');
     const btnMute = $('btn-mute');
@@ -458,6 +463,100 @@
     const touch = global.GameTouch ? global.GameTouch.init() : null;
 
     game = new ChickenGame({ sfx, onUIUpdate: updateHUD, onEnd: showEndScreen, storage });
+
+    // ---------------------------------------------------------------- achievements
+    const toastQueue = [];
+    let toastBusy = false;
+    function nextToast() {
+      if (toastBusy || !toastQueue.length) return;
+      const a = toastQueue.shift();
+      toastBusy = true;
+      $('ach-toast-icon').textContent = a.icon;
+      $('ach-toast-name').textContent = a.name;
+      $('ach-toast-desc').textContent = a.desc;
+      achToast.classList.remove('hidden');
+      achToast.classList.remove('show');
+      void achToast.offsetWidth; // restart the animation
+      achToast.classList.add('show');
+      if (typeof sfx.achievement === 'function') sfx.achievement();
+      setTimeout(() => {
+        achToast.classList.add('hidden');
+        toastBusy = false;
+        nextToast();
+      }, 3600);
+    }
+    if (game.achievements) {
+      game.achievements.onUnlock((a) => {
+        toastQueue.push(a);
+        nextToast();
+      });
+    }
+    const flushAchievements = () => game.achievements && game.achievements.flush();
+    window.addEventListener('pagehide', flushAchievements);
+    document.addEventListener('visibilitychange', flushAchievements);
+    setInterval(flushAchievements, 5000);
+
+    let achReturn = null; // overlay to show again when closing
+    function openAchievements(from) {
+      if (!game.achievements) return;
+      achReturn = from;
+      if (from) from.classList.add('hidden');
+      const list = game.achievements.progress();
+      achCount.textContent = `${list.filter((a) => a.unlocked).length} / ${list.length} UNLOCKED`;
+      achList.innerHTML = '';
+      for (const a of list) {
+        const card = el('div', 'ach-card' + (a.unlocked ? ' unlocked' : ''));
+        card.appendChild(el('div', 'ach-medal', a.unlocked ? a.icon : '?'));
+        const col = el('div', 'ach-col');
+        col.appendChild(el('div', 'ach-name', a.name));
+        col.appendChild(el('div', 'ach-desc', a.desc));
+        if (a.stat && !a.unlocked) {
+          const bar = el('div', 'ach-bar');
+          const fill = el('div', 'ach-fill');
+          fill.style.width = `${Math.round((100 * a.value) / a.goal)}%`;
+          bar.appendChild(fill);
+          col.appendChild(bar);
+          col.appendChild(el('div', 'ach-prog', `${a.value} / ${a.goal}`));
+        }
+        card.appendChild(col);
+        achList.appendChild(card);
+      }
+      achScreen.classList.remove('hidden');
+    }
+    function closeAchievements() {
+      achScreen.classList.add('hidden');
+      if (achReturn) achReturn.classList.remove('hidden');
+      achReturn = null;
+    }
+
+    // ---------------------------------------------------------------- touch mode
+    function syncTouchButtons() {
+      const mode = touch ? touch.getMode() : 'auto';
+      for (const b of touchButtons) if (b) b.textContent = `TOUCH: ${mode.toUpperCase()}`;
+    }
+    for (const b of touchButtons) {
+      if (!b) continue;
+      b.addEventListener('click', () => {
+        b.blur();
+        if (!touch) return;
+        const order = ['auto', 'on', 'off'];
+        touch.setMode(order[(order.indexOf(touch.getMode()) + 1) % order.length]);
+        syncTouchButtons();
+      });
+    }
+    syncTouchButtons();
+    $('btn-achievements').addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      openAchievements(titleScreen);
+    });
+    $('btn-pause-ach').addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      openAchievements(pauseScreen);
+    });
+    $('btn-ach-close').addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      closeAchievements();
+    });
     game.state = 'title';
     titleBest.textContent = `BEST: ${bestText(game.getBest())}`;
     updateHUD();
@@ -475,6 +574,10 @@
 
     window.addEventListener('keydown', (e) => {
       const code = e.code;
+      if (!achScreen.classList.contains('hidden')) {
+        if (code === 'Escape' || code === 'Enter') closeAchievements();
+        return;
+      }
       if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(code)) e.preventDefault();
       if (!keysDown.has(code)) {
         if (JUMP.includes(code)) pressed.jump = true;

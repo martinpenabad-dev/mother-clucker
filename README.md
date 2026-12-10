@@ -46,7 +46,7 @@ Sound and music start after your first click or key press (browsers block audio 
 | Restart run | `R` |
 | Mute sound effects / music | `M` / `N` |
 
-**Phones and tablets:** on-screen controls appear automatically on touch screens. Left thumb: slide on the pad to run, pull down to drop through platforms or ground-pound. Right thumb: JUMP, FIRE (hold for the heavy machine gun), DASH, PECK and KICK. The buttons below the game pause and go fullscreen. Play in landscape. Add `?touch=1` to the URL to force the touch controls on a desktop.
+**Phones and tablets:** on-screen controls appear automatically on touch screens. Left thumb: slide on the pad to run, pull down to drop through platforms or ground-pound. Right thumb: JUMP, FIRE (hold for the heavy machine gun), DASH, PECK and KICK. The buttons below the game pause and go fullscreen. Play in landscape. Use the **TOUCH: AUTO / ON / OFF** button on the title screen or pause menu to force them on or off (for example on a touchscreen laptop).
 
 ## How to play
 
@@ -59,6 +59,12 @@ Sound and music start after your first click or key press (browsers block audio 
 - **Every mission rolls a variant** that changes its makeup: *Front Line*, *Crow Swarm*, *Armored Division*, *Rat Patrol*, *Gold Rush*, *Ambush Alley* or *Chick Rescue*. The theme (desert, dusk, night) also changes, and neither repeats two missions in a row.
 - **Ambushes:** some stretches are traps. Shutters slam down on both sides and enemy waves parachute in. Clear every wave to reopen the way and earn a reward drop.
 - **Rescue the chicks:** caged chicks are hidden around each level, some in bunkers, up on sky bridges or guarded by squads. Break the cage with any attack. The chick salutes and leaves a gift (seeds, a heart, armor or a power-up).
+- **Random events** can strike mid-mission (never during ambushes or boss fights):
+  - **Airstrike:** a bomber crosses the screen. Red markers show where its bombs land, and the bombs hurt enemies too.
+  - **Supply drop:** a crate with a guaranteed power-up parachutes in ahead of you. Grab it before a thief crow carries it off, or shoot the crow so it drops the crate.
+  - **Rat blimp:** drops rat paratroopers until you shoot it down for a shower of seeds.
+  - **Gold Fever:** for 20 seconds every kill scores double and bursts into seeds.
+- **Achievements** (21 of them, saved in your browser): *Exterminator* (kill 100 rats), *Watch Out For Birds* (shoot down 20 crows), *Mother Hen*, *Untouchable*, *Pop Goes The Blimp* and more. Open them from the title screen or the pause menu.
 - **Mission rank:** clearing a mission grades you **S / A / B / C** on chicks rescued, enemies defeated, hits taken and time against par. Better ranks pay a bigger score bonus.
 - Reach the **Golden Egg** to clear a mission. The next one is harder, and you keep your seeds, skills and armor. Your best mission and score are saved in your browser.
 
@@ -83,5 +89,6 @@ node --test tests/level.test.js tests/game.test.js tests/music.test.js
 | `js/audio.js` | Synthesized sound effects (Web Audio) |
 | `js/music.js` | Adaptive soundtrack, synthesized live: title, depot and three mission themes plus jingles; gets more intense in combat |
 | `js/main.js` | Browser bootstrap: input, HUD, shop, game loop |
+| `js/achievements.js` | Achievement list and lifetime stat tracker (saved in localStorage) |
 | `js/touch.js` | On-screen touch controls (turned into the same key events the keyboard sends) |
 | `tests/` | `node:test` suites for the level generator and the engine |

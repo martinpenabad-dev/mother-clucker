@@ -96,6 +96,13 @@
       this.playTone(1800, 2500, 0.07, 'sine', 0.06, 0.12);
     }
 
+    // Achievement unlocked: bright arpeggio.
+    achievement() {
+      const notes = [523, 659, 784, 1047, 1319];
+      notes.forEach((f, i) => this.playTone(f, f, 0.16, 'square', 0.07, i * 0.07));
+      this.playTone(1568, 1568, 0.4, 'triangle', 0.08, notes.length * 0.07);
+    }
+
     land() {
       this.playNoise(0.08, 0.1, 400);
     }

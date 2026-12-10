@@ -1007,6 +1007,181 @@
     }
 
     // -------------------------------------------------------------------------
+    // RANDOM EVENTS: bomber + target markers, supply crate, rat blimp, gold fever
+    // -------------------------------------------------------------------------
+    function drawBomber(pl) {
+      const x = Math.round(pl.x);
+      const y = Math.round(pl.y);
+      // flying right-to-left: nose on the left
+      ctx.fillStyle = INK;
+      ctx.fillRect(x - 2, y + 3, 46, 9);
+      ctx.fillRect(x + 34, y - 4, 10, 9); // tail fin
+      ctx.fillRect(x + 12, y + 6, 18, 12); // wing (side view, lower)
+      ctx.fillStyle = '#5f6b3a';
+      ctx.fillRect(x, y + 4, 43, 7);
+      ctx.fillRect(x + 35, y - 3, 8, 8);
+      ctx.fillStyle = '#8a9656';
+      ctx.fillRect(x + 1, y + 4, 41, 2);
+      ctx.fillStyle = '#3f4826';
+      ctx.fillRect(x + 13, y + 7, 16, 10);
+      ctx.fillStyle = '#7fd8ff';
+      ctx.fillRect(x + 3, y + 5, 5, 2); // cockpit
+      ctx.fillStyle = '#ffd166';
+      disc(ctx, '#f2c14e', x + 22, y + 8, 2.5); // cheese roundel
+      // propeller blur
+      ctx.fillStyle = 'rgba(220, 220, 220, ' + (Math.floor(T * 30) % 2 ? '0.7' : '0.35') + ')';
+      ctx.fillRect(x - 4, y, 2, 14);
+      // engine smoke trail
+      for (let i = 0; i < 4; i++) {
+        disc(ctx, 'rgba(70, 64, 60, ' + (0.4 - i * 0.08).toFixed(2) + ')', x + 48 + i * 9, y + 7 - i, 2 + i);
+      }
+    }
+
+    function drawTargetMarker(t, evT) {
+      if (t.dropped && evT - num(t.dropT, 0) > 1.4) return;
+      const on = Math.floor(T * (t.dropped ? 14 : 6)) % 2 === 0;
+      const x = Math.round(t.x);
+      const y = Math.round(t.gy) - 2;
+      ctx.strokeStyle = on ? '#ff2a3a' : '#ffd166';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(x, y, 10, 4, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = on ? '#ff2a3a' : '#ffd166';
+      ctx.fillRect(x - 5, y - 1, 11, 2);
+      ctx.fillRect(x - 1, y - 3, 2, 6);
+      addLight(x, y, 18, [255, 60, 50], on ? 0.6 : 0.3);
+    }
+
+    function drawSupplyCrate(c) {
+      const x = Math.round(c.x);
+      const y = Math.round(c.y);
+      if (c.chute) drawParachute(x + 7, y + 4);
+      ctx.fillStyle = INK;
+      ctx.fillRect(x - 1, y - 1, 16, 16);
+      ctx.fillStyle = '#4f6d3a';
+      ctx.fillRect(x, y, 14, 14);
+      ctx.fillStyle = '#749852';
+      ctx.fillRect(x, y, 14, 2);
+      ctx.fillStyle = '#2e4122';
+      ctx.fillRect(x, y + 12, 14, 2);
+      ctx.fillStyle = '#e8dcb0';
+      ctx.fillRect(x + 6, y + 3, 2, 8);
+      ctx.fillRect(x + 3, y + 6, 8, 2);
+      const pulse = 0.5 + 0.5 * Math.sin(T * 5);
+      addLight(x + 7, y + 7, 30 + pulse * 10, [127, 216, 255], 0.75);
+      if (!c.carrier && c.landed) drawOutlinedText('GRAB!', x + 7, y - 8 + Math.round(Math.sin(T * 7)), '#7fd8ff', 8);
+    }
+
+    function drawBlimp(B) {
+      const x = Math.round(B.x);
+      const y = Math.round(B.y);
+      ctx.save();
+      if (B.state === 'dead') {
+        ctx.translate(x + 32, y + 13);
+        ctx.rotate(Math.min(0.6, num(B.rot, 0)));
+        ctx.translate(-x - 32, -y - 13);
+      }
+      const hurt = num(B.hurtTimer, 0) > 0;
+      // envelope
+      ctx.fillStyle = INK;
+      ctx.beginPath();
+      ctx.ellipse(x + 32, y + 10, 33, 12, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = hurt ? '#ffffff' : B.state === 'dead' ? '#4a4240' : '#9aa08a';
+      ctx.beginPath();
+      ctx.ellipse(x + 32, y + 10, 31, 10, 0, 0, Math.PI * 2);
+      ctx.fill();
+      if (!hurt && B.state !== 'dead') {
+        ctx.fillStyle = '#c4c9b0';
+        ctx.fillRect(x + 10, y + 3, 44, 2);
+        ctx.fillStyle = '#6f7562';
+        ctx.fillRect(x + 8, y + 15, 48, 2);
+        for (let i = 0; i < 4; i++) {
+          ctx.fillStyle = '#7c8270';
+          ctx.fillRect(x + 14 + i * 11, y + 1, 1, 18);
+        }
+      }
+      // tail fins (rear is on the right)
+      ctx.fillStyle = INK;
+      ctx.fillRect(x + 56, y - 2, 9, 8);
+      ctx.fillRect(x + 56, y + 13, 9, 8);
+      ctx.fillStyle = '#c94a3a';
+      ctx.fillRect(x + 57, y - 1, 7, 6);
+      ctx.fillRect(x + 57, y + 14, 7, 6);
+      // cheese emblem
+      ctx.fillStyle = INK;
+      ctx.beginPath();
+      ctx.moveTo(x + 24, y + 14);
+      ctx.lineTo(x + 40, y + 14);
+      ctx.lineTo(x + 40, y + 5);
+      ctx.fill();
+      ctx.fillStyle = '#f2c14e';
+      ctx.beginPath();
+      ctx.moveTo(x + 26, y + 13);
+      ctx.lineTo(x + 39, y + 13);
+      ctx.lineTo(x + 39, y + 7);
+      ctx.fill();
+      disc(ctx, '#b8741a', x + 35, y + 11, 1.2);
+      // gondola with a rat pilot
+      ctx.fillStyle = INK;
+      ctx.fillRect(x + 22, y + 21, 20, 7);
+      ctx.fillStyle = '#5f6b3a';
+      ctx.fillRect(x + 23, y + 22, 18, 5);
+      ctx.fillStyle = '#7fd8ff';
+      ctx.fillRect(x + 25, y + 23, 4, 2);
+      ctx.fillStyle = '#8a7a6a';
+      ctx.fillRect(x + 31, y + 19, 5, 3);
+      ctx.fillStyle = INK;
+      ctx.fillRect(x + 30, y + 20, 1, 1);
+      // propeller at the back
+      ctx.fillStyle = 'rgba(220, 220, 220, ' + (Math.floor(T * 30) % 2 ? '0.8' : '0.35') + ')';
+      ctx.fillRect(x + 66, y + 4, 2, 13);
+      ctx.restore();
+      if (B.state === 'dead') {
+        const t = (T * 2) % 1;
+        disc(ctx, 'rgba(60, 54, 50, 0.6)', x + 30 + t * 6, y - t * 18, 3 + t * 6);
+        return;
+      }
+      // health bar
+      const w = Math.round((48 * Math.max(0, B.hp)) / Math.max(1, B.maxHp));
+      ctx.fillStyle = INK;
+      ctx.fillRect(x + 7, y - 9, 50, 5);
+      ctx.fillStyle = '#3a2228';
+      ctx.fillRect(x + 8, y - 8, 48, 3);
+      ctx.fillStyle = '#ff8c42';
+      ctx.fillRect(x + 8, y - 8, w, 3);
+      addLight(x + 32, y + 24, 26, [255, 210, 140], 0.5);
+    }
+
+    function drawEventWorld() {
+      const ev = game.event;
+      if (!ev) return;
+      if (ev.type === 'airstrike') {
+        for (const t of arr(ev.targets)) drawTargetMarker(t, num(ev.t, 0));
+        if (ev.plane) drawBomber(ev.plane);
+      } else if (ev.type === 'supply' && ev.crate) {
+        drawSupplyCrate(ev.crate);
+      } else if (ev.type === 'blimp' && ev.blimp) {
+        drawBlimp(ev.blimp);
+      }
+    }
+
+    // Screen-space: golden frame + countdown during Gold Fever.
+    function drawEventUi() {
+      const ev = game.event;
+      if (!ev || ev.type !== 'gold') return;
+      const left = Math.max(0, Math.ceil(num(ev.dur, 20) - num(ev.t, 0)));
+      const a = 0.35 + 0.25 * Math.sin(T * 8);
+      ctx.fillStyle = 'rgba(255, 209, 102, ' + a.toFixed(3) + ')';
+      ctx.fillRect(0, 0, VIEW_W, 4);
+      ctx.fillRect(0, VIEW_H - 4, VIEW_W, 4);
+      ctx.fillRect(0, 0, 4, VIEW_H);
+      ctx.fillRect(VIEW_W - 4, 0, 4, VIEW_H);
+      drawOutlinedText('GOLD FEVER ' + left, VIEW_W / 2, 38, left <= 3 && Math.floor(T * 6) % 2 ? '#ff5a4f' : '#ffd166', 10);
+    }
+
+    // -------------------------------------------------------------------------
     // PLAYER
     // -------------------------------------------------------------------------
     function pickChickenKey(p) {
@@ -1523,6 +1698,7 @@
       if (p && playing) drawPlayer(p);
       for (const ch of arr(game.chicks)) drawFreedChick(ch);
 
+      drawEventWorld();
       for (const s of arr(game.shots)) drawEggShot(s);
       for (const s of arr(game.enemyShots)) drawEnemyShot(s);
       for (const ex of arr(game.explosions)) drawExplosion(ex);
@@ -1559,6 +1735,7 @@
       ctx.globalAlpha = 1;
 
       drawCageIndicators(camX, camY);
+      drawEventUi();
       drawBossUi();
       drawBanner();
     }

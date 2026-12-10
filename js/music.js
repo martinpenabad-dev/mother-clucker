@@ -394,6 +394,8 @@
       // Smooth the threat level so the music doesn't flicker between sections.
       const target = game.state === 'playing' || game.state === 'paused' ? measureThreat(game) : 0;
       this.setDucked(game.state === 'paused');
+      // Random events crank the music up to full intensity.
+      this.forceChorus = !!(game.event && game.state === 'playing');
       const rate = target > this.intensity ? 2.5 : 0.6;
       this.intensity += (target - this.intensity) * Math.min(1, dt * rate);
 
@@ -552,7 +554,7 @@
     chooseSection(bar, loopBar) {
       const track = this.track;
       const phraseIsChorus = Math.floor(bar / track.chords.length) % 2 === 1;
-      const fighting = this.intensity > 0.55 || track.alwaysChorus;
+      const fighting = this.intensity > 0.55 || track.alwaysChorus || this.forceChorus;
       const holding = this.section === 'chorus' && this.intensity > 0.3 && loopBar !== 0;
       this.section = phraseIsChorus || fighting || holding ? 'chorus' : 'verse';
     }

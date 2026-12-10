@@ -77,6 +77,10 @@
         </div>
         <div id="title-best" class="best-record">BEST: NO RECORD YET</div>
         <button id="btn-start" class="pixel-btn primary large">MISSION START</button>
+        <div class="title-extra">
+          <button id="btn-achievements" class="pixel-btn">ACHIEVEMENTS</button>
+          <button id="btn-touch-title" class="pixel-btn">TOUCH: AUTO</button>
+        </div>
         <div class="insert-coin key-only">PRESS ENTER</div>
         <div class="touch-help touch-only">
           Left thumb: slide to run, pull down to drop or ground-pound. Right thumb: JUMP, FIRE (hold), DASH, PECK, KICK.
@@ -127,6 +131,10 @@
             <button id="btn-pause-restart" class="pixel-btn">RESTART RUN</button>
             <button id="btn-pause-quit" class="pixel-btn">QUIT TO TITLE</button>
           </div>
+          <div class="pause-row">
+            <button id="btn-pause-ach" class="pixel-btn">ACHIEVEMENTS</button>
+            <button id="btn-pause-touch" class="pixel-btn">TOUCH: AUTO</button>
+          </div>
         </div>
         <div class="pause-controls">
           <span><kbd>A</kbd><kbd>D</kbd> Move</span>
@@ -139,6 +147,24 @@
           <span><kbd>B</kbd> Shop</span>
         </div>
         <p class="hint">Press <kbd>Esc</kbd> or <kbd>P</kbd> to resume</p>
+      </div>
+    </div>
+
+    <div id="ach-screen" class="overlay hidden">
+      <div class="modal ach-modal">
+        <h2>ACHIEVEMENTS</h2>
+        <div id="ach-count" class="pause-info"></div>
+        <div id="ach-list" class="ach-list"></div>
+        <button id="btn-ach-close" class="pixel-btn primary">BACK</button>
+      </div>
+    </div>
+
+    <div id="ach-toast" class="ach-toast hidden">
+      <div class="ach-medal" id="ach-toast-icon"></div>
+      <div>
+        <div class="ach-toast-title">ACHIEVEMENT UNLOCKED!</div>
+        <div class="ach-toast-name" id="ach-toast-name"></div>
+        <div class="ach-toast-desc" id="ach-toast-desc"></div>
       </div>
     </div>
 
@@ -159,6 +185,7 @@
   <script src="js/sprites.js"></script>
   <script src="js/scenery.js"></script>
   <script src="js/level.js"></script>
+  <script src="js/achievements.js"></script>
   <script src="js/game.js"></script>
   <script src="js/render.js"></script>
   <script src="js/touch.js"></script>

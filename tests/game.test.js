@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 require('../js/level.js');
+require('../js/achievements.js');
 require('../js/game.js');
 
 const GameLevel = globalThis.GameLevel;
@@ -51,7 +52,7 @@ function memoryStorage() {
 
 function makeGame(extra = {}) {
   const game = new ChickenGame(
-    Object.assign({ seed: 1234, levelFactory: () => GameLevel.createEmptyLevel(60) }, extra)
+    Object.assign({ seed: 1234, events: false, levelFactory: () => GameLevel.createEmptyLevel(60) }, extra)
   );
   game.rng = () => 0; // deterministic mystery-box rolls ('armor')
   stepFrames(game, 30); // land on the floor
@@ -832,4 +833,151 @@ test('consecutive missions get different variants and themes', () => {
     assert.notEqual(game.level.theme, prev.theme);
     prev = game.level;
   }
+});
+
+// ---------------------------------------------------------------------------
+// Random events + achievements
+// ---------------------------------------------------------------------------
+const { Tracker, LIST: ACH } = globalThis.GameAchievements;
+
+function eventGame(extra = {}) {
+  const game = makeGame(Object.assign({ events: true }, extra));
+  game.rng = () => 0.5;
+  game.player.invulnTimer = 999;
+  return game;
+}
+
+test('achievement tracker counts lifetime stats, unlocks once and persists', () => {
+  const store = memoryStorage();
+  const t = new Tracker(store);
+  const got = [];
+  t.onUnlock((a) => got.push(a.id));
+  for (let i = 0; i < 99; i++) t.add('kill_rat');
+  assert.equal(t.isUnlocked('exterminator'), false);
+  t.add('kill_rat');
+  assert.equal(t.isUnlocked('exterminator'), true);
+  t.add('kill_rat');
+  assert.deepEqual(got, ['exterminator'], 'unlock fires once');
+  t.flush();
+  const again = new Tracker(store);
+  assert.equal(again.isUnlocked('exterminator'), true);
+  assert.equal(again.stats.kill_rat, 101);
+  assert.ok(again.progress().find((a) => a.id === 'birds').value === 0);
+  for (const a of ACH) assert.ok(a.id && a.name && a.desc, a.id);
+  assert.ok(ACH.find((a) => a.id === 'birds' && a.stat === 'kill_crow' && a.goal === 20));
+});
+
+test('engine feeds kills, chicks and clean missions into achievements', () => {
+  const game = makeGame();
+  const A = game.achievements;
+  for (let i = 0; i < 20; i++) game.defeatEnemy(addEnemy(game, 'crow', 20 + i));
+  assert.equal(A.isUnlocked('birds'), true, 'Watch Out For Birds');
+  assert.equal(A.isUnlocked('firstblood'), true);
+  game.player.x = game.level.goal.x;
+  game.player.y = game.level.goal.y;
+  game.checkGoal();
+  assert.equal(A.isUnlocked('untouchable'), true);
+});
+
+test('airstrike: marked bombs fall along the screen and hurt enemies', () => {
+  const game = eventGame();
+  const ev = game.startEvent('airstrike');
+  assert.equal(game.banner.text, 'AIRSTRIKE!');
+  assert.ok(ev.targets.length >= 6);
+  const t = ev.targets[2];
+  const victim = addEnemy(game, 'beetle', Math.floor(t.x / TILE_SIZE));
+  victim.x = t.x - 7;
+  let maxBombs = 0;
+  for (let i = 0; i < 60 * 8 && game.event; i++) {
+    game.player.invulnTimer = 999;
+    stepFrames(game, 1);
+    maxBombs = Math.max(maxBombs, game.enemyShots.filter((s) => s.air).length);
+  }
+  assert.equal(game.event, null, 'airstrike ends');
+  assert.ok(maxBombs >= 2, 'bombs were falling');
+  assert.ok(ev.targets.every((x) => x.dropped));
+  assert.equal(victim.alive, false, 'bomb hit the enemy under a marker');
+  assert.equal(game.achievements.isUnlocked('skyfalling'), true);
+});
+
+test('supply drop: a thief crow steals the crate if you dawdle', () => {
+  const game = eventGame();
+  game.startEvent('supply');
+  for (let i = 0; i < 60 * 30 && game.event; i++) {
+    game.player.invulnTimer = 999;
+    stepFrames(game, 1);
+  }
+  assert.equal(game.event, null);
+  assert.ok(game.popups.some((p) => p.text === 'THE CROW STOLE IT!') || !game.achievements.stats.drops);
+  assert.ok(!game.achievements.stats.drops);
+});
+
+test('supply drop: grabbing the crate gives a power-up', () => {
+  const game = eventGame();
+  const ev = game.startEvent('supply');
+  stepFrames(game, 60 * 1.5);
+  const c = ev.crate;
+  game.player.x = c.x;
+  game.player.y = c.y;
+  stepFrames(game, 2);
+  assert.equal(game.event, null);
+  assert.equal(game.achievements.stats.drops, 1);
+  const pw = game.player.powerups;
+  assert.ok(pw.hmg > 0 || pw.spread > 0 || pw.shield > 0 || game.player.armor > 0);
+});
+
+test('rat blimp drops paratroopers and pays out when shot down', () => {
+  const game = eventGame();
+  const ev = game.startEvent('blimp');
+  const B = ev.blimp;
+  for (let i = 0; i < 60 * 8; i++) {
+    game.player.invulnTimer = 999;
+    stepFrames(game, 1);
+  }
+  assert.equal(B.state, 'hover');
+  const rats = game.level.enemies.filter((e) => e.type === 'rat');
+  assert.ok(rats.length >= 2, `paratroopers ${rats.length}`);
+  const seeds = game.level.seeds.length;
+  while (B.state !== 'dead') game.damageBlimp(1, B.x, B.y);
+  assert.ok(game.level.seeds.length >= seeds + 12);
+  assert.equal(game.achievements.isUnlocked('popblimp'), true);
+  for (let i = 0; i < 60 * 6 && game.event; i++) {
+    game.player.invulnTimer = 999;
+    stepFrames(game, 1);
+  }
+  assert.equal(game.event, null, 'wreck crashes and the event ends');
+});
+
+test('gold fever: kills burst into seeds and double score for 20s', () => {
+  const game = eventGame();
+  game.startEvent('gold');
+  const seeds = game.level.seeds.length;
+  const score = game.score;
+  for (let i = 0; i < 10; i++) game.defeatEnemy(addEnemy(game, 'beetle', 20 + i));
+  assert.ok(game.level.seeds.length >= seeds + 10 * 6);
+  assert.equal(game.score - score, 10 * ENEMY_TYPES.beetle.score * 2);
+  assert.equal(game.achievements.isUnlocked('goldfever'), true);
+  stepFrames(game, 60 * 21);
+  assert.equal(game.event, null);
+});
+
+test('events start on their own, but never during an ambush or when disabled', () => {
+  const game = eventGame();
+  game.eventCooldown = 0;
+  game.time = 11;
+  stepFrames(game, 1);
+  assert.ok(game.event, 'an event started');
+
+  const quiet = makeGame(); // events: false
+  quiet.eventCooldown = 0;
+  quiet.time = 11;
+  stepFrames(quiet, 5);
+  assert.equal(quiet.event, null);
+
+  const amb = eventGame();
+  amb.level.ambushes.push({ state: 'active', x0: 0, x1: 1, row: 14, waves: [], spawned: [], wave: 0, timer: 99, triggerX: 0, triggerEnd: 0 });
+  amb.eventCooldown = 0;
+  amb.time = 11;
+  stepFrames(amb, 5);
+  assert.equal(amb.event, null);
 });

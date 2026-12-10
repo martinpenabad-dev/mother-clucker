@@ -1171,3 +1171,149 @@ body.touch #context-prompt {
     align-items: flex-start;
   }
 }
+
+/* ---------------------------------------------------------------- ACHIEVEMENTS */
+.title-extra {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+  margin-top: 10px;
+}
+
+.ach-modal {
+  max-width: 720px;
+  display: flex;
+  flex-direction: column;
+  max-height: 96%;
+}
+
+.ach-modal h2 {
+  font-family: var(--arcade);
+  font-size: 34px;
+  color: var(--gold);
+  text-shadow: 3px 3px 0 var(--ink);
+  margin-bottom: 4px;
+}
+
+.ach-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 6px;
+  overflow-y: auto;
+  margin-bottom: 12px;
+  padding-right: 4px;
+  text-align: left;
+}
+
+.ach-card {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  background: rgba(20, 14, 24, 0.55);
+  border: 2px solid var(--ink);
+  padding: 6px 8px;
+  opacity: 0.7;
+}
+
+.ach-card.unlocked {
+  opacity: 1;
+  box-shadow: inset 0 0 0 1px var(--gold);
+}
+
+.ach-medal {
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  border: 2px solid var(--ink);
+  background: radial-gradient(circle at 35% 30%, #6b6f78, #2a2e36);
+  color: #8a8f99;
+  font-family: var(--arcade);
+  font-size: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ach-card.unlocked .ach-medal,
+.ach-toast .ach-medal {
+  background: radial-gradient(circle at 35% 30%, #fff3b0, #ffd166 45%, #f77f00);
+  color: var(--ink);
+}
+
+.ach-name {
+  font-weight: bold;
+  font-size: 12px;
+  color: var(--gold);
+}
+
+.ach-card:not(.unlocked) .ach-name {
+  color: #c4d0de;
+}
+
+.ach-desc {
+  font-size: 11px;
+  color: #e7e1c8;
+}
+
+.ach-bar {
+  height: 4px;
+  background: #2a2e36;
+  border: 1px solid var(--ink);
+  margin-top: 3px;
+}
+
+.ach-fill {
+  height: 100%;
+  background: var(--orange);
+}
+
+.ach-prog {
+  font-size: 10px;
+  color: var(--khaki);
+}
+
+.ach-toast {
+  position: absolute;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  background: linear-gradient(180deg, #3c4a2c, #2b3620);
+  border: 3px solid var(--ink);
+  box-shadow: inset 0 0 0 2px var(--gold), 0 6px 0 var(--ink);
+  padding: 8px 14px;
+  z-index: 40;
+  pointer-events: none;
+}
+
+.ach-toast.show {
+  animation: ach-in 3.6s ease both;
+}
+
+@keyframes ach-in {
+  0% { transform: translate(-50%, 140%); }
+  10%, 85% { transform: translate(-50%, 0); }
+  100% { transform: translate(-50%, 140%); opacity: 0; }
+}
+
+.ach-toast-title {
+  font-family: var(--arcade);
+  font-size: 11px;
+  letter-spacing: 1px;
+  color: var(--orange);
+}
+
+.ach-toast-name {
+  font-family: var(--arcade);
+  font-size: 16px;
+  color: var(--gold);
+  text-shadow: 2px 2px 0 var(--ink);
+}
+
+.ach-toast-desc {
+  font-size: 11px;
+  color: #e7e1c8;
+}

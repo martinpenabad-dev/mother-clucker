@@ -97,6 +97,8 @@
     });
   }
 
+  const EVENT_TYPES = ['airstrike', 'supply', 'blimp', 'gold'];
+
   function defaultSeed() {
     return (Math.floor(Math.random() * 0xffffffff) >>> 0) || 1;
   }
@@ -109,6 +111,10 @@
       this.onEnd = options.onEnd || noop;
       this.levelFactory = options.levelFactory || null;
       this.storage = options.storage || null;
+      const GA = global.GameAchievements;
+      this.achievements = options.achievements !== undefined
+        ? options.achievements
+        : GA ? new GA.Tracker(this.storage) : null;
       this.rng = Math.random;
       this.reset(options.seed);
     }
@@ -248,6 +254,9 @@
       this.boss = level.boss ? this.initBoss(level.boss) : null;
       this.chicks = [];
       this.banner = null;
+      this.event = null;
+      this.lastEventType = null;
+      this.eventCooldown = 18 + this.rng() * 12;
       this.lastRank = null;
       this.stageHits = 0;
       this.stageKills = 0;
@@ -283,6 +292,7 @@
     nextStage() {
       if (this.state !== 'won') return false;
       this.stage++;
+      if (this.stage >= 10) this.award('veteran');
       this.loadStage();
       this.state = 'playing';
       this.onUIUpdate();
@@ -366,6 +376,7 @@
       this.seedsCollected -= info.cost;
       this.skills[skillId] = true;
       this.sfx.buy();
+      if (Object.values(this.skills).every(Boolean)) this.award('loaded');
       this.spawnPopup(this.player.x + this.player.w / 2, this.player.y - 10, `${info.name.toUpperCase()} UNLOCKED!`, '#ffd166');
       this.spawnBurst(this.player.x + 6, this.player.y + 6, '#ffd166', 14);
       this.onUIUpdate();
@@ -602,6 +613,7 @@
 
     addSeeds(n) {
       this.seedsCollected += n;
+      this.stat('seeds', n);
       this.totalSeedsEarned += n;
       this.score += 10 * n;
     }
@@ -737,6 +749,7 @@
       if (p.hp <= 0) {
         this.state = 'lost';
         this.saveBest();
+        if (this.achievements) this.achievements.flush();
         this.onEnd('lost');
         return true;
       }
@@ -776,6 +789,14 @@
       e.aimTimer = 0;
       this.enemiesDefeated++;
       this.stageKills++;
+      this.stat('kills');
+      this.stat('kill_' + e.type);
+      const fever = this.event && this.event.type === 'gold' ? this.event : null;
+      if (fever) {
+        fever.kills++;
+        if (fever.kills >= 10) this.award('goldfever');
+        for (let i = 0; i < 5; i++) this.spawnDynamicSeed(e.x + 3, e.y, (i - 2) * 30, -150 - (i % 2) * 40, i);
+      }
       const info = this.enemyTypes[e.type] || DEFAULT_ENEMY_TYPES.beetle;
       this.score += info.score;
       this.hitStop = Math.max(this.hitStop, 0.08);
@@ -804,7 +825,8 @@
         maxLife: 1.2,
         dir: e.dir,
       });
-      this.spawnPopup(cx, e.y - 4, String(info.score), '#fff3b0');
+      if (fever) this.score += info.score;
+      this.spawnPopup(cx, e.y - 4, fever ? `${info.score * 2}!` : String(info.score), fever ? '#ffd166' : '#fff3b0');
       this.spawnDynamicSeed(e.x + 3, e.y + 2, dir * 28, -120, 0);
     }
 
@@ -831,6 +853,7 @@
       this.updateCollectibles(step);
       this.updatePickups(step);
       this.updateAmbushes(step);
+      this.updateEvents(step);
       this.updateEnemies(step);
       this.updateChicks(step);
       this.updateCages(step);
@@ -1191,6 +1214,7 @@
           this.sfx.ping();
           this.spawnSpark(s.x + s.w / 2, s.y + s.h / 2, '#ffffff');
           this.spawnPopup(s.x, s.y - 6, 'PARRY!', '#7fd8ff');
+          this.stat('parries');
           this.score += 20;
         }
       }
@@ -1214,6 +1238,12 @@
         hitSet.add(key);
         this.damageCage(c, kind === 'kick' ? 2 : 1);
       });
+
+      const blimp = this.blimpHittable();
+      if (blimp && !hitSet.has('blimp') && rectsOverlap(box, blimp)) {
+        hitSet.add('blimp');
+        this.damageBlimp(kind === 'kick' ? 3 : 1, box.x + box.w / 2, box.y + box.h / 2);
+      }
 
       const b = this.boss;
       if (b && !hitSet.has('boss') && this.bossVulnerable() && rectsOverlap(box, b)) {
@@ -1266,6 +1296,11 @@
             this.damageCage(c, 1);
             break;
           }
+        }
+        const blimp = this.blimpHittable();
+        if (!dead && blimp && rectsOverlap(s, blimp)) {
+          dead = true;
+          this.damageBlimp(1, s.x + s.w / 2, s.y + s.h / 2);
         }
         const b = this.boss;
         if (!dead && b && this.bossVulnerable() && rectsOverlap(s, b)) {
@@ -1329,13 +1364,27 @@
     explodeBomb(s) {
       const cx = s.x + s.w / 2;
       const cy = s.y + s.h / 2;
-      this.spawnExplosion(cx, cy, 0.8);
+      const radius = s.air ? 28 : 22;
+      this.spawnExplosion(cx, cy, s.air ? 1.3 : 0.8);
       this.sfx.explosion();
-      this.triggerShake(2.5, 0.14);
+      this.triggerShake(s.air ? 4 : 2.5, s.air ? 0.2 : 0.14);
+      if (s.air) {
+        for (const e of this.level.enemies) {
+          if (e.alive && Math.hypot(e.x + e.w / 2 - cx, e.y + e.h / 2 - cy) <= radius + 6) this.damageEnemy(e, 3);
+        }
+        const tx = Math.floor(cx / TILE_SIZE);
+        const ty = Math.floor(cy / TILE_SIZE);
+        for (let y = ty - 1; y <= ty + 1; y++) {
+          for (let x = tx - 1; x <= tx + 1; x++) {
+            const ch = this.getTile(x, y);
+            if (ch === 'W' || ch === 'R') this.breakCrateTile(x, y, 1);
+          }
+        }
+      }
       const p = this.player;
       const px = p.x + p.w / 2;
       const py = p.y + p.h / 2;
-      if (Math.hypot(px - cx, py - cy) <= 22 && p.powerups.shield <= 0) {
+      if (Math.hypot(px - cx, py - cy) <= radius && p.powerups.shield <= 0) {
         this.damagePlayer(1, px < cx ? -1 : 1);
       }
     }
@@ -1491,6 +1540,7 @@
           }
           continue;
         }
+        if (e.scripted) continue; // driven by a random event
         if (e.hurtTimer > 0) e.hurtTimer = Math.max(0, e.hurtTimer - dt);
         if (e.muzzle > 0) e.muzzle = Math.max(0, e.muzzle - dt);
         if (e.fireCooldown > 0) e.fireCooldown = Math.max(0, e.fireCooldown - dt);
@@ -1919,6 +1969,7 @@
       this.score += bonus;
       this.enemiesDefeated++;
       this.stageKills++;
+      this.stat('bosses');
       this.spawnPopup(cx, b.y - 12, `BOSS DESTROYED! +${bonus}`, '#ffd166');
       for (let i = 0; i < 12; i++) {
         this.spawnDynamicSeed(cx - 6, b.y, (this.rng() - 0.5) * 220, -160 - this.rng() * 140, i * 0.5);
@@ -1926,6 +1977,347 @@
       this.setGate('.');
       this.cameraLock = null;
       this.onUIUpdate();
+    }
+
+    // ------------------------------------------------------------------ achievements
+    stat(name, n = 1) {
+      if (this.achievements) this.achievements.add(name, n);
+    }
+
+    award(id) {
+      if (this.achievements) this.achievements.award(id);
+    }
+
+    // ------------------------------------------------------------------ random events
+    // Every so often a mission throws a surprise at you: an airstrike, a supply
+    // drop that crows try to steal, a rat blimp dropping paratroopers, or a burst
+    // of Gold Fever. Never during ambushes, boss fights or right at the goal.
+    canStartEvent() {
+      const p = this.player;
+      if (this.time < 10 || this.cameraLock !== null) return false;
+      if (this.level.ambushes.some((a) => a.state === 'active')) return false;
+      const b = this.boss;
+      if (b && !(b.state === 'dormant' && p.x < b.arenaX - 520)) return false;
+      if (this.level.goal && p.x > this.level.goal.x - 600) return false;
+      return true;
+    }
+
+    updateEvents(dt) {
+      if (!this.event && this.options.events === false) return;
+      if (!this.event) {
+        this.eventCooldown -= dt;
+        if (this.eventCooldown <= 0 && this.canStartEvent()) this.startEvent();
+        return;
+      }
+      const ev = this.event;
+      ev.t += dt;
+      if (ev.type === 'airstrike') this.updateAirstrike(ev, dt);
+      else if (ev.type === 'supply') this.updateSupply(ev, dt);
+      else if (ev.type === 'blimp') this.updateBlimp(ev, dt);
+      else if (ev.type === 'gold' && ev.t >= ev.dur) {
+        this.spawnPopup(this.player.x + 6, this.player.y - 14, 'FEVER OVER', '#ffd166');
+        this.endEvent();
+      }
+    }
+
+    startEvent(type) {
+      if (!type) {
+        let pool = EVENT_TYPES.filter((t) => t !== this.lastEventType);
+        if (this.stage <= 1) pool = pool.filter((t) => t !== 'blimp');
+        type = pool[Math.floor(this.rng() * pool.length)];
+      }
+      const ev = { type, t: 0 };
+      this.event = ev;
+      if (type === 'airstrike') this.startAirstrike(ev);
+      else if (type === 'supply') this.startSupply(ev);
+      else if (type === 'blimp') this.startBlimp(ev);
+      else {
+        ev.dur = 20;
+        ev.kills = 0;
+        this.sfx.powerup();
+        this.showBanner('GOLD FEVER!', 'EVERY KILL PAYS OUT', '#ffd166', 2);
+      }
+      if (this.event === ev) this.stat('events');
+      return this.event;
+    }
+
+    endEvent() {
+      if (!this.event) return;
+      this.lastEventType = this.event.type;
+      this.event = null;
+      this.eventCooldown = Math.max(16, 34 - this.stage * 1.5) + this.rng() * 18;
+    }
+
+    groundYAt(px, fromY) {
+      const tx = Math.floor(px / TILE_SIZE);
+      for (let ty = Math.max(0, Math.floor(fromY / TILE_SIZE)); ty < this.level.height; ty++) {
+        const ch = this.getTile(tx, ty);
+        if (ch === '^') return null;
+        if (isSolidTile(ch) || isOneWayTile(ch)) return ty * TILE_SIZE;
+      }
+      return null;
+    }
+
+    // --- Airstrike: a bomber crosses the screen; red markers show where bombs land.
+    startAirstrike(ev) {
+      const camX = this.camera.x;
+      const camY = this.camera.y;
+      ev.plane = { x: camX + VIEW_W + 220, y: camY + 50, vx: -165 };
+      ev.targets = [];
+      ev.hitsAtStart = this.stageHits;
+      const n = 6 + Math.min(3, Math.floor(this.stage / 3));
+      for (let i = 0; i < n; i++) {
+        const x = camX + 40 + ((VIEW_W - 70) * (i + 0.5)) / n + (this.rng() - 0.5) * 20;
+        const gy = this.groundYAt(x, camY + 30);
+        if (gy !== null) ev.targets.push({ x, gy, dropped: false });
+      }
+      this.sfx.alarm();
+      this.showBanner('AIRSTRIKE!', 'WATCH THE RED MARKERS', '#ff4d4d', 1.8);
+    }
+
+    updateAirstrike(ev, dt) {
+      const pl = ev.plane;
+      pl.x += pl.vx * dt;
+      for (const t of ev.targets) {
+        if (t.dropped || pl.x > t.x) continue;
+        t.dropped = true;
+        t.dropT = ev.t;
+        this.enemyShots.push({ type: 'bomb', air: true, x: t.x - 4, y: pl.y + 10, w: 8, h: 8, vx: 0, vy: 60, life: 6 });
+        this.sfx.enemyShoot();
+      }
+      const bombsLeft = this.enemyShots.some((s) => s.air);
+      if (pl.x < this.camera.x - 140 && ev.targets.every((t) => t.dropped) && !bombsLeft) {
+        if (this.stageHits === ev.hitsAtStart) {
+          this.award('skyfalling');
+          this.spawnPopup(this.player.x + 6, this.player.y - 14, 'NOT A SCRATCH!', '#7fe08a');
+        }
+        this.endEvent();
+      }
+    }
+
+    // --- Supply drop: grab the crate before the thief crow carries it away.
+    startSupply(ev) {
+      const p = this.player;
+      let gy = null;
+      let x = p.x + 230;
+      for (let i = 0; i < 8 && gy === null; i++, x += 16) {
+        if (x > (this.level.width - 3) * TILE_SIZE) break;
+        gy = this.groundYAt(x, this.camera.y);
+      }
+      if (gy === null) {
+        this.event = null; // nowhere to land: try again later
+        this.eventCooldown = 6;
+        return;
+      }
+      ev.crate = { x: x - 7, y: this.camera.y - 20, w: 14, h: 14, vy: 32, landed: false, gy, carrier: null, chute: true };
+      ev.thief = null;
+      this.sfx.powerup();
+      this.showBanner('SUPPLY DROP!', 'GRAB IT BEFORE THE CROWS DO', '#7fd8ff', 1.8);
+    }
+
+    updateSupply(ev, dt) {
+      const c = ev.crate;
+      const p = this.player;
+      // thief crow swoops in from the far edge
+      if (!ev.thief && ev.t > 2) {
+        const right = this.rng() < 0.6;
+        const e = this.normalizeEnemy({
+          type: 'crow', x: this.camera.x + (right ? VIEW_W + 20 : -34), y: this.camera.y + 26,
+          w: 14, h: 14, hp: 1, speed: 0, vx: 0, dir: right ? -1 : 1, fireCooldown: 99,
+        });
+        e.scripted = true;
+        this.level.enemies.push(e);
+        ev.thief = e;
+        this.spawnPopup(e.x + 7, e.y + 24, 'CAW!', '#ff8c42');
+      }
+      const th = ev.thief;
+      if (th && th.alive && th.scripted) {
+        if (c.carrier === th) {
+          th.vx = 55 * (th.dir || 1);
+          th.x += th.vx * dt;
+          th.y -= 48 * dt;
+        } else {
+          const tx = c.x + c.w / 2 - th.w / 2;
+          const ty = c.y - 6;
+          const dx = tx - th.x;
+          const dy = ty - th.y;
+          const d = Math.hypot(dx, dy) || 1;
+          const sp = 72 + this.stage * 3;
+          th.x += (dx / d) * sp * dt;
+          th.y += (dy / d) * sp * dt;
+          th.dir = dx >= 0 ? 1 : -1;
+          if (rectsOverlap(th, c) && !c.carrier) {
+            c.carrier = th;
+            c.chute = false;
+            this.spawnPopup(th.x + 7, th.y - 6, 'MINE!', '#ff8c42');
+          }
+        }
+      }
+      if (c.carrier) {
+        if (!c.carrier.alive) {
+          c.carrier = null; // shot it: the crate falls
+          c.landed = false;
+          c.vy = 0;
+          this.spawnPopup(c.x + 7, c.y - 8, 'DROPPED IT!', '#7fe08a');
+        } else {
+          c.x = c.carrier.x;
+          c.y = c.carrier.y + 12;
+          if (c.carrier.y < this.camera.y - 30) {
+            c.carrier.alive = false; // gone with the loot
+            this.spawnPopup(p.x + 6, p.y - 14, 'THE CROW STOLE IT!', '#ff5a4f');
+            this.endEvent();
+            return;
+          }
+        }
+      } else if (!c.landed) {
+        if (c.chute) c.y += c.vy * dt;
+        else {
+          c.vy = Math.min(c.vy + 600 * dt, 320);
+          c.y += c.vy * dt;
+          c.gy = this.groundYAt(c.x + c.w / 2, c.y) ?? c.gy;
+        }
+        if (c.y + c.h >= c.gy) {
+          c.y = c.gy - c.h;
+          c.landed = true;
+          c.chute = false;
+          this.spawnDust(c.x + 7, c.gy, 3);
+        }
+        if (c.y > this.level.height * TILE_SIZE) return this.endEvent();
+      }
+      if (!c.carrier && rectsOverlap(p, c)) {
+        const loot = ['hmg', 'spread', 'shield', 'armor'];
+        const type = loot[Math.floor(this.rng() * loot.length)];
+        this.applyPickup(type, c.x + 7, c.y - 4);
+        for (let i = 0; i < 3; i++) this.spawnDynamicSeed(c.x + 3, c.y, (i - 1) * 40, -150, i);
+        this.spawnDebris(c.x + 7, c.y + 7, ['#7d8a9c', '#4f6d3a', '#c4d0de'], 6);
+        this.spawnPopup(c.x + 7, c.y - 18, 'SUPPLIES SECURED!', '#7fd8ff');
+        this.score += 300;
+        this.stat('drops');
+        this.releaseThief(ev);
+        this.endEvent();
+        return;
+      }
+      if (ev.t > 30) {
+        this.releaseThief(ev);
+        this.endEvent();
+      }
+    }
+
+    releaseThief(ev) {
+      const th = ev.thief;
+      if (!th || !th.alive) return;
+      th.scripted = false; // becomes an ordinary crow
+      th.baseY = th.y;
+      th.minX = th.x - 60;
+      th.maxX = th.x + 60;
+      th.speed = 40;
+      th.vx = 40 * (th.dir || 1);
+      th.fireCooldown = 2;
+    }
+
+    // --- Rat blimp: hovers overhead dropping paratroopers until you shoot it down.
+    startBlimp(ev) {
+      const camX = this.camera.x;
+      const hp = Math.min(24, 10 + 2 * this.stage);
+      ev.blimp = {
+        x: camX + VIEW_W + 40, y: this.camera.y + 30, w: 64, h: 26, vx: -60, vy: 0,
+        hp, maxHp: hp, hurtTimer: 0, state: 'in', hoverX: camX + 200 + this.rng() * 100,
+        drops: 0, maxDrops: Math.min(4, 2 + Math.floor(this.stage / 3)), dropTimer: 1, hoverT: 0, rot: 0,
+      };
+      this.sfx.alarm();
+      this.showBanner('RAT BLIMP!', 'SHOOT IT DOWN!', '#ff8c42', 1.8);
+    }
+
+    updateBlimp(ev, dt) {
+      const B = ev.blimp;
+      if (B.hurtTimer > 0) B.hurtTimer = Math.max(0, B.hurtTimer - dt);
+      if (B.state === 'in') {
+        B.x += B.vx * dt;
+        if (B.x <= B.hoverX) B.state = 'hover';
+      } else if (B.state === 'hover') {
+        B.hoverT += dt;
+        B.y += Math.sin(ev.t * 2) * 6 * dt;
+        B.dropTimer -= dt;
+        if (B.dropTimer <= 0 && B.drops < B.maxDrops) {
+          B.drops++;
+          B.dropTimer = 1.8;
+          this.dropParatrooper(B.x + B.w / 2);
+        }
+        if (B.drops >= B.maxDrops && B.hoverT > 9) {
+          B.state = 'leave';
+          this.spawnPopup(B.x + 32, B.y - 6, 'SO LONG, CHICKEN!', '#ff8c42');
+        }
+      } else if (B.state === 'leave') {
+        B.x += 75 * dt;
+        B.y -= 12 * dt;
+        if (B.x > this.camera.x + VIEW_W + 90) this.endEvent();
+      } else if (B.state === 'dead') {
+        B.vy = Math.min(B.vy + 260 * dt, 260);
+        B.y += B.vy * dt;
+        B.x += 20 * dt;
+        B.rot += dt * 0.8;
+        if (Math.floor(ev.t * 12) !== Math.floor((ev.t - dt) * 12)) {
+          this.spawnExplosion(B.x + 10 + this.rng() * 44, B.y + this.rng() * 20, 0.6);
+        }
+        const gy = this.groundYAt(B.x + B.w / 2, B.y);
+        if ((gy !== null && B.y + B.h >= gy) || B.y > this.level.height * TILE_SIZE) {
+          this.spawnExplosion(B.x + 32, B.y + 13, 1.8);
+          this.triggerShake(5, 0.3);
+          this.sfx.explosion();
+          this.endEvent();
+        }
+      }
+    }
+
+    dropParatrooper(cx) {
+      const walk = this.level.walk;
+      if (!walk) return;
+      let col = Math.floor(cx / TILE_SIZE);
+      const row = walk[col];
+      if (row === null || row === undefined) return;
+      const open = (c) => walk[c] === row && isSolidTile(this.getTile(c, row)) && !isSolidTile(this.getTile(c, row - 1));
+      if (!open(col)) return;
+      let lo = col;
+      let hi = col;
+      while (lo > col - 5 && open(lo - 1)) lo--;
+      while (hi < col + 5 && open(hi + 1)) hi++;
+      if (hi - lo < 1) return;
+      const y = row * TILE_SIZE - 14;
+      const minX = lo * TILE_SIZE;
+      const maxX = hi * TILE_SIZE + 2;
+      const e = this.normalizeEnemy({
+        type: 'rat', x: Math.max(minX, Math.min(maxX, cx - 7)), y: this.event.blimp.y + 20,
+        minX, maxX, baseY: y, speed: 22, vx: 22, dir: 1, fireCooldown: 1.6,
+      });
+      e.dropping = true;
+      e.vy = 0;
+      this.level.enemies.push(e);
+      this.stageEnemyTotal++;
+    }
+
+    blimpHittable() {
+      const ev = this.event;
+      return ev && ev.type === 'blimp' && ev.blimp.state !== 'dead' ? ev.blimp : null;
+    }
+
+    damageBlimp(dmg, x, y) {
+      const B = this.blimpHittable();
+      if (!B) return;
+      B.hp -= dmg;
+      B.hurtTimer = 0.12;
+      this.spawnSpark(x, y, '#ffd166');
+      if (B.hp > 0) return;
+      B.state = 'dead';
+      B.vy = -20;
+      this.score += 800;
+      this.stat('blimps');
+      this.sfx.explosion();
+      this.triggerShake(4, 0.25);
+      this.spawnExplosion(B.x + 32, B.y + 13, 1.5);
+      this.spawnPopup(B.x + 32, B.y - 6, 'BLIMP DOWN! +800', '#ffd166');
+      for (let i = 0; i < 12; i++) {
+        this.spawnDynamicSeed(B.x + 28, B.y + 14, (i - 5.5) * 22, -120 - (i % 3) * 40, i);
+      }
     }
 
     // ------------------------------------------------------------------ banners
@@ -1989,6 +2381,7 @@
 
     clearAmbush(A) {
       A.state = 'cleared';
+      this.stat('ambushes');
       this.setAmbushWalls(A, '.');
       this.cameraLock = null;
       this.score += 500;
@@ -2016,6 +2409,7 @@
       c.broken = true;
       this.stageChicks++;
       this.chicksRescued++;
+      this.stat('chicks');
       this.score += 500;
       const cx = c.x + c.w / 2;
       this.spawnDebris(cx, c.y + c.h / 2, ['#a8743a', '#6b4423', '#d9a066', '#c4d0de'], 9);
@@ -2128,6 +2522,11 @@
       this.score += 1000 * this.stage;
       this.lastRank = this.computeRank();
       this.score += this.lastRank.bonus;
+      if (this.stageHits === 0) this.award('untouchable');
+      if (this.level.cages.length && this.stageChicks === this.level.cages.length) this.award('nochick');
+      if (this.lastRank.grade === 'S') this.award('srank');
+      this.stat('missions');
+      if (this.achievements) this.achievements.flush();
       this.saveBest();
       this.sfx.victory();
       this.spawnBurst(this.level.goal.x + 8, this.level.goal.y + 8, '#ffd166', 24, 140);
