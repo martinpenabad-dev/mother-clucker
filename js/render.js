@@ -935,12 +935,67 @@
       ctx.fillRect(X + 6, y + 7, 3, 3);
       ctx.fillStyle = '#c4d0de';
       ctx.fillRect(X + 6, y + 4, 3, 2);
-      // "HELP!" bubble every few seconds when the player is close
-      const p = game.player;
-      if (p && Math.abs(p.x - c.x) < 200 && Math.floor(T * 0.8 + c.x * 0.01) % 3 === 0) {
-        drawOutlinedText('HELP!', x + 7, y - 6 + Math.round(Math.sin(T * 8) * 1), '#ffffff', 7);
+      // Beacon: soft light column, bouncing arrow and a HELP! shout
+      const pulse = 0.5 + 0.5 * Math.sin(T * 4 + x);
+      const grad = ctx.createLinearGradient(0, y - 60, 0, y + 14);
+      grad.addColorStop(0, 'rgba(255, 230, 120, 0)');
+      grad.addColorStop(1, 'rgba(255, 230, 120, ' + (0.18 + 0.14 * pulse).toFixed(3) + ')');
+      ctx.fillStyle = grad;
+      ctx.fillRect(x - 2, y - 60, 18, 74);
+      const ay = y - 30 + Math.round(Math.abs(Math.sin(T * 5)) * -6);
+      ctx.fillStyle = INK;
+      ctx.beginPath();
+      ctx.moveTo(x + 1, ay - 1);
+      ctx.lineTo(x + 14, ay - 1);
+      ctx.lineTo(x + 7.5, ay + 8);
+      ctx.fill();
+      ctx.fillStyle = '#ffe14d';
+      ctx.beginPath();
+      ctx.moveTo(x + 3, ay);
+      ctx.lineTo(x + 12, ay);
+      ctx.lineTo(x + 7.5, ay + 6);
+      ctx.fill();
+      if (Math.floor(T * 1.2 + x * 0.013) % 2 === 0) {
+        drawOutlinedText('HELP!', x + 7, ay - 5, '#ffffff', 8);
       }
-      addLight(x + 7, y + 7, 20, [255, 230, 120], 0.35);
+      addLight(x + 7, y + 7, 34 + pulse * 8, [255, 230, 120], 0.7);
+    }
+
+    // Edge-of-screen markers pointing at the nearest caged chick on each side.
+    function drawCageIndicators(camX, camY) {
+      const p = game.player;
+      if (!p || game.state !== 'playing') return;
+      const best = { left: null, right: null };
+      for (const c of arr(level.cages)) {
+        if (c.broken) continue;
+        const sx = c.x + 7 - camX;
+        if (sx > -4 && sx < VIEW_W + 4) continue; // on screen already
+        const side = sx < 0 ? 'left' : 'right';
+        const dist = Math.abs(sx < 0 ? sx : sx - VIEW_W);
+        if (dist > 900) continue;
+        if (!best[side] || dist < best[side].dist) best[side] = { c, dist, sy: c.y + 7 - camY };
+      }
+      for (const side of ['left', 'right']) {
+        const b = best[side];
+        if (!b) continue;
+        const bob = Math.round(Math.sin(T * 6) * 2);
+        const ex = side === 'left' ? 6 + bob : VIEW_W - 6 - bob;
+        const ey = Math.max(46, Math.min(VIEW_H - 40, Math.round(b.sy)));
+        const dir = side === 'left' ? -1 : 1;
+        ctx.fillStyle = INK;
+        ctx.beginPath();
+        ctx.moveTo(ex + dir * 5, ey);
+        ctx.lineTo(ex - dir * 4, ey - 8);
+        ctx.lineTo(ex - dir * 4, ey + 8);
+        ctx.fill();
+        ctx.fillStyle = '#ffe14d';
+        ctx.beginPath();
+        ctx.moveTo(ex + dir * 3, ey);
+        ctx.lineTo(ex - dir * 3, ey - 5);
+        ctx.lineTo(ex - dir * 3, ey + 5);
+        ctx.fill();
+        drawChick(ex - dir * 14 - 4, ey - 5, dir, 'peep');
+      }
     }
 
     function drawFreedChick(ch) {
@@ -1503,6 +1558,7 @@
       ctx.restore();
       ctx.globalAlpha = 1;
 
+      drawCageIndicators(camX, camY);
       drawBossUi();
       drawBanner();
     }

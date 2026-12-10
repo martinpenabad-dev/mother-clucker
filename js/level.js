@@ -250,12 +250,12 @@
         return true;
       },
       // A chick cage sitting in tile (tx, ty); the tile below must be standable.
-      addCage(tx, ty) {
+      addCage(tx, ty, spot) {
         if (!b.free(tx, ty)) return false;
         const below = b.get(tx, ty + 1);
         if (!(isSolid(below) || below === '=') || below === 'M') return false;
         occupied.add(tx + ',' + ty);
-        cages.push({ x: tx * TILE_SIZE + 1, y: ty * TILE_SIZE + 2, w: 14, h: 14, hp: 2, broken: false });
+        cages.push({ x: tx * TILE_SIZE + 1, y: ty * TILE_SIZE + 2, w: 14, h: 14, hp: 2, broken: false, spot: spot || 'route' });
         return true;
       },
       addCoop(tx, gy) {
@@ -410,9 +410,12 @@
     }
     const heartChance = Math.max(0.03, 0.14 - 0.02 * diff);
     const MAX_CAGES = Math.max(4, V.minCages || 0) + 1;
-    function cageAt(tx, ty) {
+    // At most one cage per level goes in a secret spot (needs a skill to reach);
+    // the rest sit where the hero naturally passes.
+    function cageAt(tx, ty, spot) {
       if (b.cages.length >= MAX_CAGES) return false;
-      return b.addCage(tx, ty);
+      if (spot === 'secret' && b.cages.some((c) => c.spot === 'secret')) return false;
+      return b.addCage(tx, ty, spot);
     }
 
     // ---------------- segments ----------------
@@ -523,7 +526,7 @@
           for (let k = sx; k <= ex; k++) b.set(k, skyRow, '=');
           seedLine(sx, ex, skyRow - 1);
           const mx = sx + ((ex - sx) >> 1);
-          if (chance(0.45)) cageAt(ex, skyRow - 1);
+          if (chance(0.3)) cageAt(ex, skyRow - 1, 'secret');
           if (!(skyRow - 4 >= 1 && box(mx, skyRow - 4))) b.addHeart(mx, skyRow - 2);
         }
       }
@@ -576,7 +579,7 @@
       // treasure inside
       b.addSeed(ba + 1, gy - 1);
       b.addSeed(ba + 3, gy - 1);
-      if (chance(0.35)) cageAt(ba + 2, gy - 1);
+      if (chance(0.25)) cageAt(ba + 2, gy - 1, 'secret');
       if (chance(0.55)) b.addHeart(ba + 2, gy - 1);
       else b.addSeed(ba + 2, gy - 1);
       if (chance(0.5)) box(ba + 2, gy - 2);
@@ -835,19 +838,20 @@
       }
     }
 
-    // Chick cages: at least 2 (more on rescue missions), spread along the route.
+    // Chick cages: at least 2 on the main route (more on rescue missions).
     const minCages = V.minCages || 2;
-    if (b.cages.length < minCages) {
+    const onRoute = () => b.cages.filter((c) => c.spot !== 'secret').length;
+    if (onRoute() < minCages) {
       const cands = [];
       const arenaStart = end.boss ? end.boss.gateTx : width;
       for (let c = 16; c < Math.min(width - 12, arenaStart - 2); c++) {
         const w = walk[c];
         if (w !== null && b.free(c, w - 1) && b.free(c, w - 2)) cands.push(c);
       }
-      let need = minCages - b.cages.length;
+      const need = minCages - onRoute();
       for (let i = 0; i < need && cands.length; i++) {
         const c = cands[Math.min(cands.length - 1, Math.floor(((i + 0.5) / need) * cands.length))];
-        b.addCage(c, walk[c] - 1);
+        b.addCage(c, walk[c] - 1, 'route');
       }
     }
 

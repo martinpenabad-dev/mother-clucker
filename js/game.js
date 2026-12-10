@@ -833,6 +833,7 @@
       this.updateAmbushes(step);
       this.updateEnemies(step);
       this.updateChicks(step);
+      this.updateCages(step);
       if (this.state === 'playing') this.updateBoss(step);
       if (this.state === 'playing') this.updateEnemyShots(step);
       this.updateParticles(step);
@@ -2037,6 +2038,27 @@
       let type = r < 0.55 ? 'heart' : r < 0.75 ? 'armor' : this.rollPickupType();
       if (type === 'seeds') type = 'magnet';
       this.level.pickups.push({ type, x: x - 6, y: y - 8, w: 12, h: 12, vx: ch.dir * 30, vy: -150, collected: false, age: 0 });
+    }
+
+    // Caged chicks peep when the hero is near and call out if they get left behind.
+    updateCages(dt) {
+      const p = this.player;
+      const pcx = p.x + p.w / 2;
+      this.peepTimer = (this.peepTimer || 0) - dt;
+      for (const c of this.level.cages) {
+        if (c.broken) continue;
+        if (c.hurtTimer > 0) c.hurtTimer = Math.max(0, c.hurtTimer - dt);
+        const d = pcx - (c.x + c.w / 2);
+        if (Math.abs(d) < 170 && this.peepTimer <= 0) {
+          this.sfx.peep();
+          this.peepTimer = 2.2;
+        }
+        if (!c.reminded && d > 280) {
+          c.reminded = true;
+          this.spawnPopup(pcx, p.y - 16, '<< CHICK LEFT BEHIND!', '#fff3b0');
+          this.sfx.peep();
+        }
+      }
     }
 
     // Freed chicks hop out, salute the hero, leave a gift and flutter away.

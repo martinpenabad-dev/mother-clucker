@@ -90,6 +90,12 @@
       this.playTone(1900, 2900, 0.1, 'triangle', 0.08, 0.3);
     }
 
+    // Caged chick calling for help.
+    peep() {
+      this.playTone(1800, 2400, 0.06, 'sine', 0.06);
+      this.playTone(1800, 2500, 0.07, 'sine', 0.06, 0.12);
+    }
+
     land() {
       this.playNoise(0.08, 0.1, 400);
     }

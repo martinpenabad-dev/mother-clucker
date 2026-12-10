@@ -289,7 +289,9 @@ test('generated levels are valid and beatable (300 combos)', () => {
     }
 
     // chick cages: sitting on something standable, never inside solid
-    assert.ok(L.cages.length >= GL.getVariant(L.variant).minCages || 2, `${ctx} cages ${L.cages.length}`);
+    const routeCages = L.cages.filter((c) => c.spot === 'route').length;
+    assert.ok(routeCages >= (GL.getVariant(L.variant).minCages || 2), `${ctx} route cages ${routeCages}`);
+    assert.ok(L.cages.filter((c) => c.spot === 'secret').length <= 1, `${ctx} too many secret cages`);
     for (const c of L.cages) {
       assert.ok(!rectHitsSolid(L, c), `${ctx} cage in solid`);
       const below = tileAt(L, Math.floor((c.x + 7) / T), Math.floor((c.y + c.h) / T));
