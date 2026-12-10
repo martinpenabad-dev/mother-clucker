@@ -43,6 +43,30 @@
   function create(canvas) {
     const ctx = canvas.getContext('2d');
     ctx.imageSmoothingEnabled = false;
+
+    // Sharp rendering: the game is designed at 480x270, but the canvas is sized
+    // to a whole-number multiple of that close to the real screen resolution,
+    // so every game pixel becomes an even block of screen pixels and text is
+    // drawn at full resolution instead of being stretched (blurry) by the browser.
+    let SCALE = 1;
+    function fitCanvas() {
+      if (typeof window === 'undefined' || !canvas.getBoundingClientRect) return;
+      const rect = canvas.getBoundingClientRect();
+      if (!rect.width) return;
+      const dpr = window.devicePixelRatio || 1;
+      const k = Math.max(1, Math.min(8, Math.ceil((rect.width * dpr) / VIEW_W - 0.05)));
+      if (k === SCALE && canvas.width === VIEW_W * k) return;
+      SCALE = k;
+      canvas.width = VIEW_W * k;
+      canvas.height = VIEW_H * k;
+      ctx.imageSmoothingEnabled = false;
+    }
+    if (typeof window !== 'undefined') {
+      window.addEventListener('resize', fitCanvas);
+      window.addEventListener('orientationchange', fitCanvas);
+      if (typeof ResizeObserver === 'function') new ResizeObserver(fitCanvas).observe(canvas);
+    }
+    fitCanvas();
     const sprites = global.GameSprites.createSprites();
     const scenery = global.GameScenery.build(VIEW_W, VIEW_H);
     const disc = global.GameScenery.disc;
@@ -1624,8 +1648,10 @@
         lctx.globalCompositeOperation = 'source-over';
         ctx.save();
         ctx.globalCompositeOperation = 'multiply';
+        ctx.imageSmoothingEnabled = true;
         ctx.drawImage(lightCanvas, 0, 0);
         ctx.restore();
+        ctx.imageSmoothingEnabled = false;
       }
       // Additive glow pass (bloom)
       ctx.save();
@@ -1646,7 +1672,7 @@
       W = (typeof performance !== 'undefined' ? performance.now() : Date.now()) / 1000;
       lights = [];
       ctx.imageSmoothingEnabled = false;
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.setTransform(SCALE, 0, 0, SCALE, 0, 0);
       ctx.globalAlpha = 1;
       ctx.globalCompositeOperation = 'source-over';
 
@@ -1743,7 +1769,9 @@
       lightingPass(theme, th, ox, oy);
 
       const fx = THEME_FX[theme] || THEME_FX.desert;
+      ctx.imageSmoothingEnabled = true;
       ctx.drawImage(vignetteFor(fx.vignette), 0, 0);
+      ctx.imageSmoothingEnabled = false;
 
       for (const ex of arr(game.explosions)) {
         if (num(ex.size, 0) >= 1.2 && num(ex.life, 0) > num(ex.maxLife, 0) - 0.05) {

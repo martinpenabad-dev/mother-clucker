@@ -1557,8 +1557,8 @@ body.touch .title-overlay .controls-grid {
 
 /* ---------------------------------------------------------- character select */
 .char-modal {
-  max-width: 900px;
-  width: 96%;
+  max-width: 1040px;
+  width: 97%;
 }
 
 .char-cards {
@@ -1574,8 +1574,8 @@ body.touch .title-overlay .controls-grid {
   flex-direction: column;
   align-items: center;
   gap: 4px;
-  padding: 10px 10px 8px;
-  background: rgba(20, 16, 30, 0.55);
+  padding: 10px 12px 10px;
+  background: rgba(14, 11, 20, 0.82);
   border: 3px solid var(--ink);
   box-shadow: inset 0 0 0 2px #4a4058;
   color: #f3ead8;
@@ -1647,15 +1647,18 @@ body.touch .title-overlay .controls-grid {
 
 .char-name {
   font-family: var(--arcade);
-  font-size: 19px;
+  font-size: 24px;
+  letter-spacing: 0.5px;
   color: var(--gold);
   text-shadow: 2px 2px 0 var(--ink);
   text-align: center;
 }
 
 .char-tag {
-  font-size: 11px;
-  color: #cbbfa8;
+  font-family: Verdana, Tahoma, sans-serif;
+  font-weight: bold;
+  font-size: 13px;
+  color: #fff3d6;
   text-align: center;
   min-height: 14px;
 }
@@ -1671,8 +1674,11 @@ body.touch .title-overlay .controls-grid {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  font-size: 10px;
+  font-family: Verdana, Tahoma, sans-serif;
+  font-weight: bold;
+  font-size: 12px;
   letter-spacing: 1px;
+  color: #fff3d6;
 }
 
 .char-bar i {
@@ -1681,8 +1687,8 @@ body.touch .title-overlay .controls-grid {
 }
 
 .char-bar b {
-  width: 14px;
-  height: 7px;
+  width: 18px;
+  height: 10px;
   background: #3a3246;
   border: 1px solid var(--ink);
 }
@@ -1694,21 +1700,25 @@ body.touch .title-overlay .controls-grid {
 .char-traits {
   list-style: none;
   width: 100%;
-  font-size: 11px;
-  line-height: 1.35;
+  font-family: Verdana, Tahoma, sans-serif;
+  font-size: 13px;
+  line-height: 1.4;
+  color: #ffffff;
   padding: 0;
   margin: 0;
 }
 
 .char-traits li {
-  padding-left: 14px;
-  text-indent: -14px;
+  padding-left: 18px;
+  text-indent: -18px;
 }
 
 .char-traits li::before {
   display: inline-block;
-  width: 14px;
+  width: 18px;
+  text-indent: 0;
   font-weight: bold;
+  font-size: 15px;
 }
 
 .char-traits .pro::before {
@@ -1734,14 +1744,45 @@ body.touch .title-overlay .controls-grid {
 
 @media (max-height: 500px) {
   .char-modal {
-    zoom: 0.62;
+    zoom: 0.5;
     max-height: none;
+    max-width: 1300px;
+    padding-top: 22px;
+    padding-bottom: 8px;
+  }
+  .char-actions .pixel-btn {
+    font-size: 22px;
+    padding: 8px 22px;
+  }
+  .char-modal h2 {
+    margin-bottom: 4px;
+  }
+  .char-modal .menu-hint {
+    display: none;
+  }
+  .char-cards {
+    margin-bottom: 8px;
+  }
+  .char-pic {
+    height: 80px;
+  }
+  .char-pic img {
+    width: 76px;
+    height: 76px;
+  }
+  .char-name {
+    font-size: 30px;
   }
   .char-bar {
-    font-size: 13px;
+    font-size: 17px;
+  }
+  .char-bar b {
+    width: 24px;
+    height: 13px;
   }
   .char-traits,
   .char-tag {
-    font-size: 13px;
+    font-size: 19px;
+    line-height: 1.3;
   }
 }
