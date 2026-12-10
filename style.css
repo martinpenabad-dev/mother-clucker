@@ -1045,10 +1045,12 @@ body.touch #context-prompt {
 .dpad-arrow.left { left: 8%; top: 50%; transform: translateY(-50%); }
 .dpad-arrow.right { right: 8%; top: 50%; transform: translateY(-50%); }
 .dpad-arrow.down { bottom: 6%; left: 50%; transform: translateX(-50%); }
+.dpad-arrow.up { top: 6%; left: 50%; transform: translateX(-50%); }
 
 .touch-dpad.on-ArrowLeft .dpad-arrow.left,
 .touch-dpad.on-ArrowRight .dpad-arrow.right,
-.touch-dpad.on-ArrowDown .dpad-arrow.down {
+.touch-dpad.on-ArrowDown .dpad-arrow.down,
+.touch-dpad.on-ArrowUp .dpad-arrow.up {
   color: var(--gold);
 }
 

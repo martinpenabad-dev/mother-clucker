@@ -709,15 +709,27 @@
       const angles = p.powerups.spread > 0 ? [-PHYSICS.spreadAngle, 0, PHYSICS.spreadAngle] : [0];
       const C = this.char;
       const big = !!C.bigEggs;
-      const w = big ? 8 : 5;
-      const h = big ? 6 : 4;
-      const sx = p.dir > 0 ? p.x + p.w : p.x - w;
-      const sy = p.y + (big ? 4 : 5);
-      for (const a of angles) {
-        this.shots.push({
-          x: sx, y: sy, w, h, vx: Math.cos(a) * speed * p.dir, vy: Math.sin(a) * speed,
-          life: PHYSICS.shotLife, dmg: C.shotDmg, big,
-        });
+      const len = big ? 8 : 5; // along the flight direction
+      const thick = big ? 6 : 4;
+      if (p.aimUp) {
+        // Straight up out of the top of the head (spread fans out sideways).
+        const sx = p.x + p.w / 2 - thick / 2 + p.dir * 2;
+        const sy = p.y - len;
+        for (const a of angles) {
+          this.shots.push({
+            x: sx, y: sy, w: thick, h: len, vx: Math.sin(a) * speed * p.dir, vy: -Math.cos(a) * speed,
+            life: PHYSICS.shotLife, dmg: C.shotDmg, big, up: true,
+          });
+        }
+      } else {
+        const sx = p.dir > 0 ? p.x + p.w : p.x - len;
+        const sy = p.y + (big ? 4 : 5);
+        for (const a of angles) {
+          this.shots.push({
+            x: sx, y: sy, w: len, h: thick, vx: Math.cos(a) * speed * p.dir, vy: Math.sin(a) * speed,
+            life: PHYSICS.shotLife, dmg: C.shotDmg, big,
+          });
+        }
       }
       p.shootCooldown = (p.powerups.hmg > 0 ? PHYSICS.hmgCooldown : PHYSICS.shootCooldown) * C.fireRate;
       p.muzzleTimer = PHYSICS.muzzleTime;
@@ -937,6 +949,7 @@
       if (input.dashPressed) this.startDash(moveAxis);
       if (input.downPressed && !p.onGround) this.startPound();
 
+      p.aimUp = !!input.up; // hold Up to aim the egg blaster straight up
       const wantsShot = input.shootPressed || (p.powerups.hmg > 0 && input.shootHeld);
       if (wantsShot && p.shootCooldown <= 0) this.shoot();
 
