@@ -12,9 +12,9 @@
 
   // Button names per input device.
   const LABELS = {
-    keys: { move: '← → or A D', jump: 'SPACE', shoot: 'L', shop: 'B' },
-    touch: { move: 'the left pad', jump: 'JUMP', shoot: 'FIRE', shop: 'SHOP' },
-    pad: { move: 'the stick', jump: 'A', shoot: 'X', shop: 'BACK' },
+    keys: { move: '← → or A D', jump: 'SPACE', shoot: 'L', up: '↑ or W', shop: 'B' },
+    touch: { move: 'the left pad', jump: 'JUMP', shoot: 'FIRE', up: 'the pad up', shop: 'SHOP' },
+    pad: { move: 'the stick', jump: 'A', shoot: 'X', up: 'the stick up', shop: 'BACK' },
   };
 
   // Each step: text(labels), done(game, tut), optional maxTime (seconds) and
@@ -32,7 +32,7 @@
     },
     {
       id: 'shoot',
-      text: (L) => `Press ${L.shoot} to fire your egg blaster`,
+      text: (L) => `Press ${L.shoot} to fire your egg blaster. Hold ${L.up} to shoot up`,
       done: (g, t) => g.shots.length > 0 || t.shotsSeen,
     },
     {

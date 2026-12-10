@@ -1150,3 +1150,45 @@ test('Big Daddy unlocks after the first boss; Birds Of A Feather needs all three
   g.checkFlock();
   assert.equal(t.isUnlocked('flock'), true);
 });
+
+
+// ---------------------------------------------------------------------------
+// Aiming up
+// ---------------------------------------------------------------------------
+test('holding up fires the egg straight up and hits a crow overhead', () => {
+  const game = makeGame();
+  standLeftOf(game, 10);
+  const p = game.player;
+  const cx = p.x + p.w / 2 - 7;
+  const cy = p.y - 70;
+  addEnemy(game, 'crow', 0, { hp: 1, x: cx, y: cy, minX: cx, maxX: cx, baseY: cy });
+  const crow = game.level.enemies.at(-1);
+  game.player.shootCooldown = 0;
+  stepFrames(game, 1, emptyInput({ up: true, shootPressed: true }));
+  const egg = game.shots[0];
+  assert.ok(egg, 'an egg was fired');
+  assert.ok(egg.vy < 0 && Math.abs(egg.vx) < 1, `egg flies up (vx=${egg.vx}, vy=${egg.vy})`);
+  assert.ok(egg.y < p.y, 'egg starts above the head');
+  assert.equal(game.player.jumpBufferTimer, 0, 'aiming up does not jump');
+  stepFrames(game, 30, emptyInput({ up: true }));
+  assert.equal(crow.alive, false, 'crow overhead shot down');
+});
+
+test('shooting up opens a mystery box overhead; spread fans out upward', () => {
+  const game = makeGame();
+  standLeftOf(game, 10);
+  const p = game.player;
+  const tx = Math.floor((p.x + p.w / 2) / TILE_SIZE);
+  game.setTile(tx, 10, 'M');
+  game.player.shootCooldown = 0;
+  stepFrames(game, 1, emptyInput({ up: true, shootPressed: true }));
+  stepFrames(game, 30);
+  assert.notEqual(game.getTile(tx, 10), 'M', 'box opened from below');
+
+  p.powerups.spread = 5;
+  p.shootCooldown = 0;
+  game.shots = [];
+  stepFrames(game, 1, emptyInput({ up: true, shootPressed: true }));
+  assert.equal(game.shots.length, 3);
+  for (const s of game.shots) assert.ok(s.vy < 0 && s.up);
+});

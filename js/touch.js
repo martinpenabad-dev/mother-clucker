@@ -33,6 +33,7 @@
       <div id="touch-dpad" class="touch-dpad" aria-label="Move">
         <span class="dpad-arrow left">&#9664;</span>
         <span class="dpad-arrow right">&#9654;</span>
+        <span class="dpad-arrow up">&#9650;</span>
         <span class="dpad-arrow down">&#9660;</span>
         <span class="dpad-knob"></span>
       </div>
@@ -131,7 +132,7 @@
     // One thumb zone: slide left/right to run, pull down to drop / ground-pound.
     const pad = root.querySelector('#touch-dpad');
     const knob = pad.querySelector('.dpad-knob');
-    const dirs = { ArrowLeft: false, ArrowRight: false, ArrowDown: false };
+    const dirs = { ArrowLeft: false, ArrowRight: false, ArrowDown: false, ArrowUp: false };
     let padPointer = null;
     function setDir(code, on) {
       if (dirs[code] === on) return;
@@ -147,6 +148,7 @@
       setDir('ArrowLeft', dx < -dead);
       setDir('ArrowRight', dx > dead);
       setDir('ArrowDown', dy > r.height * 0.22 && Math.abs(dx) < dy * 1.6);
+      setDir('ArrowUp', dy < -r.height * 0.22 && Math.abs(dx) < -dy * 1.6); // aim up
       const lim = r.width * 0.32;
       const len = Math.hypot(dx, dy) || 1;
       const k = Math.min(1, lim / len);

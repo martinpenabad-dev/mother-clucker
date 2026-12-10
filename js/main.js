@@ -930,7 +930,8 @@
     // ---------------------------------------------------------------- input
     const keysDown = new Set();
     const pressed = { jump: false, peck: false, kick: false, shoot: false, dash: false, down: false };
-    const JUMP = ['Space', 'KeyW', 'ArrowUp'];
+    const JUMP = ['Space'];
+    const UP = ['KeyW', 'ArrowUp']; // hold to aim the egg blaster up
     const PECK = ['KeyJ', 'KeyZ'];
     const KICK = ['KeyK', 'KeyX'];
     const SHOOT = ['KeyL', 'KeyC'];
@@ -1083,6 +1084,7 @@
         left: anyDown(['ArrowLeft', 'KeyA']),
         right: anyDown(['ArrowRight', 'KeyD']),
         down: anyDown(DOWN),
+        up: anyDown(UP),
         downPressed: pressed.down,
         jumpHeld: anyDown(JUMP),
         jumpPressed: pressed.jump,

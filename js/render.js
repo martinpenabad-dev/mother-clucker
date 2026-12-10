@@ -1351,8 +1351,30 @@
         addLight(cx, cy, 34, [110, 180, 255], 0.55, 0.35);
       }
 
+      // Aiming up: the egg blaster barrel points over the head.
+      if (p.aimUp) {
+        const bx = Math.round(p.x + num(p.w, 12) / 2 + dir * 2);
+        const top = Math.round(p.y - 5 * big);
+        ctx.fillStyle = INK;
+        ctx.fillRect(bx - 2, top - 1, 5, Math.round(8 * big) + 1);
+        ctx.fillStyle = '#7d8a9c';
+        ctx.fillRect(bx - 1, top, 3, Math.round(8 * big) - 1);
+        ctx.fillStyle = '#c4d0de';
+        ctx.fillRect(bx - 1, top, 1, Math.round(8 * big) - 1);
+      }
+
       // Egg blaster muzzle flash
-      if (num(p.muzzleTimer, 0) > 0) {
+      if (num(p.muzzleTimer, 0) > 0 && p.aimUp) {
+        const mx = Math.round(p.x + num(p.w, 12) / 2 + dir * 2);
+        const my = Math.round(p.y - 5 * big - 4);
+        ctx.fillStyle = '#ff8c1a';
+        ctx.fillRect(mx - 2, my - 3, 5, 5);
+        ctx.fillStyle = '#ffe14d';
+        ctx.fillRect(mx - 1, my - 5, 3, 6);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(mx, my - 3, 1, 3);
+        addLight(mx, my, 44, [255, 200, 110], 1, 0.55);
+      } else if (num(p.muzzleTimer, 0) > 0) {
         const mx = Math.round(dir > 0 ? p.x + num(p.w, 12) + 3 : p.x - 3);
         const my = Math.round(p.y + 6);
         drawMuzzleFlash(mx, my, dir, 2, false);
@@ -1402,6 +1424,18 @@
     // PROJECTILES & FX
     // -------------------------------------------------------------------------
     function drawEggShot(s) {
+      if (s.up && !s.drawingUp) {
+        // Upward eggs: draw a sideways egg rotated to point up.
+        const cx = s.x + s.w / 2;
+        const cy = s.y + s.h / 2;
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(-Math.PI / 2 + Math.atan2(num(s.vx, 0), -num(s.vy, -1)));
+        ctx.translate(-cx, -cy);
+        drawEggShot({ x: cx - s.h / 2, y: cy - s.w / 2, w: s.h, h: s.w, vx: 1, big: s.big, drawingUp: true });
+        ctx.restore();
+        return;
+      }
       if (s.big && !s.drawingBig) {
         // Big Daddy's huge eggs: the normal egg drawn 1.6x around its center.
         const cx = s.x + s.w / 2;

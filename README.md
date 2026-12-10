@@ -38,9 +38,10 @@ The soundtrack is a mission mixtape of seven original songs, synthesized live. M
 | Action | Keys |
 |---|---|
 | Move | `A` `D` / `←` `→` |
-| Jump (Double Flap in the air, once unlocked) | `Space` / `W` / `↑` |
+| Jump (Double Flap in the air, once unlocked) | `Space` |
 | Glide (unlock) | Hold jump while falling |
 | Shoot egg blaster | `L` / `C` |
+| Aim up | Hold `W` / `↑` while shooting |
 | Beak Peck (unlock) | `J` / `Z` |
 | Talon Kick (unlock) | `K` / `X` |
 | Combat Dash (unlock) | `Shift` |
@@ -60,7 +61,7 @@ The soundtrack is a mission mixtape of seven original songs, synthesized live. M
 - **Reduce Flashing:** turns off full-screen flashes and calms the screen shake. It switches on automatically if your system asks for reduced motion.
 - You can also replay the tutorial or reset progress.
 
-**Phones and tablets:** on-screen controls appear automatically on touch screens. Left thumb: slide on the pad to run, pull down to drop through platforms or ground-pound. Right thumb: JUMP, FIRE (hold for the heavy machine gun), DASH, PECK and KICK. The buttons below the game pause and go fullscreen. Play in landscape. Use the **TOUCH: AUTO / ON / OFF** button on the title screen or pause menu to force them on or off (for example on a touchscreen laptop).
+**Phones and tablets:** on-screen controls appear automatically on touch screens. Left thumb: slide on the pad to run, push up to aim up, pull down to drop through platforms or ground-pound. Right thumb: JUMP, FIRE (hold for the heavy machine gun), DASH, PECK and KICK. The buttons below the game pause and go fullscreen. Play in landscape. Use the **TOUCH: AUTO / ON / OFF** button on the title screen or pause menu to force them on or off (for example on a touchscreen laptop).
 
 ## How to play
 
